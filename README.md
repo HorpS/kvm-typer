@@ -2,6 +2,8 @@
 
 A small macOS app that types text into a remote KVM console (iDRAC, iLO, IPMI and other Java-based viewers) as real key presses, for consoles where copy-paste doesn't work and SSH isn't available.
 
+<p align="center"><img src="docs/screenshot.png" alt="KVM Typer window" width="400"></p>
+
 ## Usage
 
 1. Paste your commands into the text box.
