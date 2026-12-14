@@ -38,3 +38,11 @@ Requires Xcode Command Line Tools (`xcode-select --install`).
 - `make_icon.swift`: draws the app icon.
 - `Info.plist`: app bundle settings.
 - `build.sh`: build script.
+
+## Privacy and safety
+
+- The app has no network access and sends nothing anywhere. It doesn't save your text; only the slider and toggle settings are remembered.
+- It reads the clipboard only when you click **Paste**.
+- It needs Accessibility permission, which lets it press keys in other apps. It only does that after you click **Type into KVM**, and only for the text in its box.
+- **Watch where you click during the countdown.** The text is typed into whichever window is in front. If that's a local Terminal instead of the KVM console, your commands will run on your Mac.
+- Build the app from this source yourself rather than running a prebuilt copy from someone else, since any app you grant Accessibility access to can control your keyboard.
