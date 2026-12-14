@@ -134,22 +134,6 @@ final class Typer: ObservableObject {
 
 // MARK: - Views
 
-/// Soft, low-contrast color blobs behind the glass so the material has something to refract.
-struct Backdrop: View {
-    var body: some View {
-        ZStack {
-            Color(nsColor: .windowBackgroundColor)
-            Circle().fill(Color.blue.opacity(0.22)).frame(width: 420, height: 420)
-                .blur(radius: 120).offset(x: -180, y: -220)
-            Circle().fill(Color.purple.opacity(0.16)).frame(width: 380, height: 380)
-                .blur(radius: 120).offset(x: 200, y: 240)
-            Circle().fill(Color.teal.opacity(0.12)).frame(width: 300, height: 300)
-                .blur(radius: 110).offset(x: 160, y: -160)
-        }
-        .ignoresSafeArea()
-    }
-}
-
 struct GlassCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
@@ -191,9 +175,9 @@ struct ContentView: View {
 
     var status: (String, Color) {
         switch typer.phase {
-        case .countdown: return ("Starting", .orange)
-        case .typing: return ("Typing", .blue)
-        default: return typer.trusted ? ("Ready", .green) : ("No access", .red)
+        case .countdown: return ("Starting", .primary)
+        case .typing: return ("Typing", .primary)
+        default: return typer.trusted ? ("Ready", .primary) : ("No access", .secondary)
         }
     }
 
@@ -211,8 +195,7 @@ struct ContentView: View {
         .padding(.top, 36)        // clears the window's traffic-light buttons
         .padding(.bottom, 18)
         .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
-        .background(Backdrop())
-        .animation(.spring(duration: 0.4), value: typer.phase)
+                .animation(.spring(duration: 0.4), value: typer.phase)
         .animation(.spring(duration: 0.4), value: typer.trusted)
     }
 
@@ -225,7 +208,7 @@ struct ContentView: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
-                Circle().fill(status.1).frame(width: 7, height: 7)
+                Circle().fill(status.1.opacity(0.7)).frame(width: 6, height: 6)
                 Text(status.0).font(.caption.weight(.medium))
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -236,7 +219,7 @@ struct ContentView: View {
 
     var permissionBanner: some View {
         HStack(spacing: 12) {
-            Image(systemName: "hand.raised.fill").foregroundStyle(.orange).font(.title3)
+            Image(systemName: "hand.raised").foregroundStyle(.secondary).font(.title3)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Accessibility access needed").font(.callout.weight(.semibold))
                 Text("Turn on KVM Typer in Privacy & Security → Accessibility.")
@@ -248,7 +231,7 @@ struct ContentView: View {
                 .buttonStyle(.glass)
         }
         .padding(14)
-        .glassEffect(.regular.tint(.orange.opacity(0.18)), in: .rect(cornerRadius: 22))
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
     }
 
     var editor: some View {
@@ -274,8 +257,8 @@ struct ContentView: View {
                     Text("\(lines) lines · \(typer.text.count) characters")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if !unsupported.isEmpty {
-                        Label("Skips \(String(unsupported.prefix(10)))", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(.orange)
+                        Label("Skips \(String(unsupported.prefix(10)))", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).layoutPriority(-1)
                             .help("Only English letters, digits and standard symbols can be typed.")
                     }
@@ -339,7 +322,7 @@ struct ContentView: View {
                 ZStack {
                     Circle().stroke(.quaternary, lineWidth: 4)
                     Circle().trim(from: 0, to: Double(n) / max(typer.countdown, 1))
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .stroke(Color.primary.opacity(0.8), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 1), value: n)
                     Text("\(n)").font(.title3.weight(.semibold)).monospacedDigit()
@@ -366,7 +349,7 @@ struct ContentView: View {
                         Spacer()
                         Text("\(typer.progress) / \(typer.total)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
-                    ProgressView(value: Double(typer.progress), total: Double(max(typer.total, 1)))
+                    ProgressView(value: Double(typer.progress), total: Double(max(typer.total, 1))).tint(.primary)
                 }
                 Button { typer.stop() } label: { Label("Stop", systemImage: "stop.fill") }
                     .buttonStyle(.glass)
@@ -378,8 +361,8 @@ struct ContentView: View {
         default:
             VStack(spacing: 8) {
                 if case .done(let n) = typer.phase {
-                    Label("Done, \(n) characters typed", systemImage: "checkmark.circle.fill")
-                        .font(.caption).foregroundStyle(.green).lineLimit(1)
+                    Label("Done, \(n) characters typed", systemImage: "checkmark")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 } else if typer.phase == .stopped {
                     Label("Stopped", systemImage: "stop.circle")
                         .font(.caption).foregroundStyle(.secondary)
@@ -406,8 +389,11 @@ struct KVMTyperApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // See-through window: the desktop shows through, blurred.
+                .containerBackground(.ultraThinMaterial, for: .window)
         }
         .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 540, height: 620)
     }
