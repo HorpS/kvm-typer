@@ -134,6 +134,18 @@ final class Typer: ObservableObject {
 
 // MARK: - Views
 
+/// Keeps the hosting window above other apps' windows while `floating` is true.
+struct WindowLevelSetter: NSViewRepresentable {
+    let floating: Bool
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            view.window?.level = floating ? .floating : .normal
+            view.window?.collectionBehavior = floating ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
+        }
+    }
+}
+
 struct GlassCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
@@ -169,6 +181,7 @@ struct ContentView: View {
     @StateObject var typer = Typer()
     @FocusState var editorFocused: Bool
     @AppStorage("showSettings") var showSettings = true
+    @AppStorage("pinned") var pinned = false
 
     var lines: Int { typer.text.isEmpty ? 0 : typer.text.split(separator: "\n", omittingEmptySubsequences: false).count }
     var unsupported: [Character] { Keys.unsupported(in: Keys.normalize(typer.text)) }
@@ -195,6 +208,7 @@ struct ContentView: View {
         .padding(.top, 36)        // clears the window's traffic-light buttons
         .padding(.bottom, 18)
         .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+        .background(WindowLevelSetter(floating: pinned))
                 .animation(.spring(duration: 0.4), value: typer.phase)
         .animation(.spring(duration: 0.4), value: typer.trusted)
     }
@@ -214,6 +228,16 @@ struct ContentView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .glassEffect(.regular, in: .capsule)
             .fixedSize()
+            Button { pinned.toggle() } label: {
+                Image(systemName: pinned ? "pin.fill" : "pin")
+                    .rotationEffect(.degrees(pinned ? 0 : 45))
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .help(pinned ? "Unpin: stop keeping KVM Typer above other windows" : "Pin: keep KVM Typer above other windows")
+            .keyboardShortcut("p", modifiers: .command)
+            .animation(.spring(duration: 0.3), value: pinned)
         }
     }
 

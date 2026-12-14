@@ -9,6 +9,8 @@ A small macOS app that types text into a remote KVM console (iDRAC, iLO, IPMI an
 3. During the countdown, click inside the KVM console window.
 4. The text is typed key by key; each line ends with Enter. Click **Stop** to abort.
 
+Click the pin button (or press ⌘P) to keep KVM Typer above other windows, so it stays visible while you work in the KVM console.
+
 Settings:
 
 - **Key delay**: pause between key presses. Raise it if characters get lost or doubled.
@@ -38,6 +40,10 @@ Requires Xcode Command Line Tools (`xcode-select --install`).
 - `make_icon.swift`: draws the app icon.
 - `Info.plist`: app bundle settings.
 - `build.sh`: build script.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
 
 ## Privacy and safety
 
