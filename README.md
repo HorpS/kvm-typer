@@ -18,7 +18,7 @@ Settings:
 
 ## Requirements and limits
 
-- macOS 14 or later.
+- macOS 26 (Tahoe) or later — the interface uses Liquid Glass.
 - The app needs **Accessibility** permission (System Settings → Privacy & Security → Accessibility) to send key presses. After rebuilding the app, remove its old entry there and add it again.
 - Keys are sent using the US keyboard layout. Set your Mac's input source to English (US/ABC) and make sure the server uses a US layout too.
 - Only English letters, digits and standard symbols can be typed. Smart quotes and dashes are converted to plain ones; other characters are skipped (the app warns you first).
