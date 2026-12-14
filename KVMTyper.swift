@@ -132,34 +132,175 @@ final class Typer: ObservableObject {
     }
 }
 
-// MARK: - Views
+// MARK: - Theme
 
-struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        content
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.background.opacity(0.6)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.quaternary))
+enum Theme {
+    static let cyan = Color(red: 0.0, green: 0.92, blue: 1.0)
+    static let violet = Color(red: 0.62, green: 0.40, blue: 1.0)
+    static let magenta = Color(red: 1.0, green: 0.30, blue: 0.75)
+    static let green = Color(red: 0.25, green: 1.0, blue: 0.6)
+    static let amber = Color(red: 1.0, green: 0.68, blue: 0.2)
+    static let red = Color(red: 1.0, green: 0.32, blue: 0.38)
+    static let bgTop = Color(red: 0.03, green: 0.05, blue: 0.10)
+    static let bgBottom = Color(red: 0.05, green: 0.07, blue: 0.16)
+    static let text = Color.white.opacity(0.92)
+    static let dim = Color.white.opacity(0.45)
+    static let neon = LinearGradient(colors: [cyan, violet], startPoint: .leading, endPoint: .trailing)
+
+    static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .monospaced)
     }
 }
 
-struct SliderRow: View {
-    let icon: String, title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>, step: Double, unit: String
+struct Backdrop: View {
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 18)
-            Text(title).lineLimit(1).frame(width: 90, alignment: .leading)
-            Slider(value: $value, in: range, step: step)
-            Text("\(Int(value)) \(unit)")
-                .monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .trailing)
+        ZStack {
+            LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
+            Canvas { ctx, size in
+                var p = Path()
+                let step: CGFloat = 26
+                for x in stride(from: 0, through: size.width, by: step) { p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height)) }
+                for y in stride(from: 0, through: size.height, by: step) { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y)) }
+                ctx.stroke(p, with: .color(Theme.cyan.opacity(0.045)), lineWidth: 0.5)
+            }
+            RadialGradient(colors: [Theme.violet.opacity(0.22), .clear], center: .topTrailing, startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [Theme.cyan.opacity(0.12), .clear], center: .bottomLeading, startRadius: 0, endRadius: 380)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// Glass panel with a thin neon edge and a small caps caption.
+struct Panel<Content: View, Accessory: View>: View {
+    let title: String
+    var glow: Color = Theme.cyan
+    @ViewBuilder var accessory: Accessory
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Rectangle().fill(glow).frame(width: 3, height: 10).shadow(color: glow, radius: 4)
+                Text(title).font(Theme.mono(10, .semibold)).tracking(2.5).foregroundStyle(glow.opacity(0.9))
+                Spacer(minLength: 4)
+                accessory
+            }
+            content
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.035)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial).opacity(0.4))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [glow.opacity(0.55), Theme.violet.opacity(0.15), glow.opacity(0.25)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+    }
+}
+
+extension Panel where Accessory == EmptyView {
+    init(title: String, glow: Color = Theme.cyan, @ViewBuilder content: () -> Content) {
+        self.title = title; self.glow = glow; self.accessory = EmptyView(); self.content = content()
+    }
+}
+
+struct NeonButtonStyle: ButtonStyle {
+    var colors: [Color] = [Theme.cyan, Theme.violet]
+    func makeBody(configuration: Configuration) -> some View { NeonBody(configuration: configuration, colors: colors) }
+
+    struct NeonBody: View {
+        let configuration: Configuration
+        let colors: [Color]
+        @Environment(\.isEnabled) var enabled
+        let hoverState = State(initialValue: false)
+        var hover: Bool { hoverState.wrappedValue }
+        var body: some View {
+            configuration.label
+                .font(Theme.mono(14, .bold)).tracking(2)
+                .foregroundStyle(enabled ? Color.black.opacity(0.85) : Theme.dim)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(enabled ? AnyShapeStyle(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                                      : AnyShapeStyle(Color.white.opacity(0.06))))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(enabled ? 0.35 : 0.08), lineWidth: 1))
+                .shadow(color: enabled ? colors[0].opacity(hover ? 0.75 : 0.45) : .clear, radius: hover ? 16 : 10)
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .brightness(hover && enabled ? 0.06 : 0)
+                .onHover { hoverState.wrappedValue = $0 }
+                .animation(.easeOut(duration: 0.15), value: hover)
+                .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
         }
     }
 }
+
+struct GhostButtonStyle: ButtonStyle {
+    var color: Color = Theme.cyan
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.mono(11, .semibold)).tracking(1)
+            .foregroundStyle(color)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(configuration.isPressed ? 0.25 : 0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color.opacity(0.4), lineWidth: 1))
+    }
+}
+
+struct StatusPill: View {
+    let label: String, color: Color
+    let pulseState = State(initialValue: false)
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+                .shadow(color: color, radius: pulseState.wrappedValue ? 6 : 2)
+                .onAppear { withAnimation(.easeInOut(duration: 1).repeatForever()) { pulseState.wrappedValue = true } }
+            Text(label).font(Theme.mono(10, .bold)).tracking(1.5).foregroundStyle(color)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Capsule().fill(color.opacity(0.10)))
+        .overlay(Capsule().strokeBorder(color.opacity(0.45), lineWidth: 1))
+        .fixedSize()
+    }
+}
+
+struct ParamRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>, step: Double, unit: String
+
+    var snapped: Binding<Double> {
+        Binding(get: { value }, set: { value = ($0 / step).rounded() * step })
+    }
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title).font(Theme.mono(11, .medium)).tracking(1).foregroundStyle(Theme.dim)
+                .lineLimit(1).frame(width: 92, alignment: .leading)
+            Slider(value: snapped, in: range).tint(Theme.cyan).controlSize(.small)
+            Text("\(Int(value))\(unit)")
+                .font(Theme.mono(12, .semibold)).foregroundStyle(Theme.cyan)
+                .frame(width: 62, alignment: .trailing)
+        }
+    }
+}
+
+struct NeonProgress: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.07))
+                Capsule().fill(Theme.neon)
+                    .frame(width: max(6, g.size.width * value))
+                    .shadow(color: Theme.cyan.opacity(0.8), radius: 6)
+            }
+        }
+        .frame(height: 6)
+        .animation(.linear(duration: 0.15), value: value)
+    }
+}
+
+// MARK: - Main view
 
 struct ContentView: View {
     @StateObject var typer = Typer()
@@ -169,196 +310,217 @@ struct ContentView: View {
     var lines: Int { typer.text.isEmpty ? 0 : typer.text.split(separator: "\n", omittingEmptySubsequences: false).count }
     var unsupported: [Character] { Keys.unsupported(in: Keys.normalize(typer.text)) }
 
+    var status: (String, Color) {
+        switch typer.phase {
+        case .countdown: return ("ARMED", Theme.amber)
+        case .typing: return ("TRANSMITTING", Theme.magenta)
+        default: return typer.trusted ? ("READY", Theme.green) : ("NO ACCESS", Theme.red)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             header
-            if !typer.trusted { permissionBanner }
+            if !typer.trusted { permissionBanner.transition(.opacity.combined(with: .move(edge: .top))) }
             editor
             settings
             actionArea
         }
-        .padding(16)
-        .frame(minWidth: 380, minHeight: 400)
-        .background(
-            LinearGradient(colors: [Color.accentColor.opacity(0.10), .clear],
-                           startPoint: .top, endPoint: .center)
-                .ignoresSafeArea())
+        .padding(.horizontal, 16)
+        .padding(.top, 34)        // clears the window's traffic-light buttons
+        .padding(.bottom, 16)
+        .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+        .background(Backdrop())
+        .preferredColorScheme(.dark)
+        .tint(Theme.cyan)
         .animation(.spring(duration: 0.35), value: typer.phase)
         .animation(.default, value: typer.trusted)
     }
 
     var header: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LinearGradient(colors: [.indigo, .blue], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: "keyboard.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.black.opacity(0.4))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Theme.neon, lineWidth: 1.5)
+                Image(systemName: "keyboard").font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Theme.neon)
             }
-            .frame(width: 48, height: 48)
-            .shadow(color: .blue.opacity(0.3), radius: 6, y: 3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("KVM Typer").font(.title2.weight(.bold))
-                Text("Paste commands, click Type, then click into the KVM window.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .lineLimit(2)
+            .frame(width: 42, height: 42)
+            .shadow(color: Theme.cyan.opacity(0.5), radius: 8)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("KVM//TYPER").font(Theme.mono(18, .heavy)).tracking(3)
+                    .foregroundStyle(Theme.neon)
+                Text("REMOTE KEYSTROKE INJECTOR").font(Theme.mono(9, .medium)).tracking(2.5)
+                    .foregroundStyle(Theme.dim).lineLimit(1)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            StatusPill(label: status.0, color: status.1).id(status.0)
         }
     }
 
     var permissionBanner: some View {
         HStack(spacing: 12) {
-            Image(systemName: "lock.shield.fill").font(.title2).foregroundStyle(.orange)
+            Image(systemName: "lock.trianglebadge.exclamationmark").font(.title3)
+                .foregroundStyle(Theme.amber).shadow(color: Theme.amber, radius: 4)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Permission needed").font(.headline)
-                Text("Turn on KVM Typer under Privacy & Security → Accessibility.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text("ACCESS REQUIRED").font(Theme.mono(11, .bold)).tracking(2).foregroundStyle(Theme.amber)
+                Text("Turn on KVM Typer in Privacy & Security → Accessibility.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            Button("Open Settings") { typer.openSettings() }
+            Spacer(minLength: 4)
+            Button("OPEN") { typer.openSettings() }.buttonStyle(GhostButtonStyle(color: Theme.amber))
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.orange.opacity(0.12)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.orange.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.amber.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.amber.opacity(0.45), lineWidth: 1))
     }
 
     var editor: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                ZStack(alignment: .topLeading) {
-                    TextEditor(text: $typer.text)
-                        .font(.system(size: 13, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .focused($editorFocused)
-                        .disabled(typer.busy)
-                    if typer.text.isEmpty {
-                        Text("Paste your commands here…\n\nEach line is sent followed by Enter.")
-                            .font(.system(size: 13, design: .monospaced))
-                            .foregroundStyle(.tertiary)
-                            .padding(.leading, 5)
-                            .allowsHitTesting(false)
-                    }
+        Panel(title: "INPUT BUFFER") {
+            HStack(spacing: 6) {
+                Button { typer.pasteFromClipboard() } label: { Label("PASTE", systemImage: "doc.on.clipboard") }
+                Button { typer.text = "" } label: { Label("CLEAR", systemImage: "xmark") }
+                    .disabled(typer.text.isEmpty)
+            }
+            .buttonStyle(GhostButtonStyle())
+            .labelStyle(.titleAndIcon)
+            .disabled(typer.busy)
+        } content: {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $typer.text)
+                    .font(Theme.mono(13))
+                    .foregroundStyle(Theme.text)
+                    .scrollContentBackground(.hidden)
+                    .focused($editorFocused)
+                    .disabled(typer.busy)
+                if typer.text.isEmpty {
+                    Text("› paste commands here_\n  each line is sent followed by ENTER")
+                        .font(Theme.mono(13))
+                        .foregroundStyle(Theme.cyan.opacity(0.35))
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
                 }
-                .frame(minHeight: 60)
+            }
+            .padding(6)
+            .frame(minHeight: 70, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.35)))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(editorFocused ? Theme.cyan.opacity(0.6) : Color.white.opacity(0.06), lineWidth: 1))
+            .shadow(color: editorFocused ? Theme.cyan.opacity(0.25) : .clear, radius: 8)
 
-                Divider()
-                HStack(spacing: 10) {
-                    Label("\(lines) lines · \(typer.text.count) characters", systemImage: "text.alignleft")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if !unsupported.isEmpty {
-                        Label("Will skip: \(String(unsupported.prefix(12)))", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(.orange)
-                            .lineLimit(1).layoutPriority(-1)
-                            .help("Only English letters, digits and standard symbols can be typed.")
-                    }
-                    Spacer()
-                    Button { typer.pasteFromClipboard() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
-                    Button { typer.text = "" } label: { Label("Clear", systemImage: "trash") }
-                        .disabled(typer.text.isEmpty)
+            HStack(spacing: 12) {
+                Text("LN \(lines)  ·  CH \(typer.text.count)")
+                    .font(Theme.mono(10, .medium)).tracking(1).foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                if !unsupported.isEmpty {
+                    Label("SKIP: \(String(unsupported.prefix(10)))", systemImage: "exclamationmark.triangle.fill")
+                        .font(Theme.mono(10, .semibold)).foregroundStyle(Theme.amber)
+                        .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+                        .help("Only English letters, digits and standard symbols can be typed.")
                 }
-                .buttonStyle(.borderless)
-                .disabled(typer.busy)
+                Spacer(minLength: 0)
             }
         }
+        .layoutPriority(1)
     }
 
     var settings: some View {
-        Card {
-            VStack(spacing: 10) {
-                Button {
-                    withAnimation(.snappy) { showSettings.toggle() }
-                } label: {
-                    HStack {
-                        Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary).frame(width: 18)
-                        Text("Settings").font(.headline)
-                        Spacer()
-                        if !showSettings {
-                            Text("\(Int(typer.keyDelay)) ms · \(Int(typer.lineDelay)) ms · \(Int(typer.countdown)) s")
-                                .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(showSettings ? 90 : 0))
+        Panel(title: "PARAMETERS", glow: Theme.violet) {
+            Button {
+                withAnimation(.snappy) { showSettings.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    if !showSettings {
+                        Text("\(Int(typer.keyDelay))ms · \(Int(typer.lineDelay))ms · \(Int(typer.countdown))s")
+                            .font(Theme.mono(10)).foregroundStyle(Theme.dim).lineLimit(1)
                     }
-                    .contentShape(Rectangle())
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.violet)
+                        .rotationEffect(.degrees(showSettings ? 90 : 0))
                 }
-                .buttonStyle(.plain)
-                if showSettings {
-                SliderRow(icon: "speedometer", title: "Key delay", value: $typer.keyDelay, range: 0...200, step: 5, unit: "ms")
-                SliderRow(icon: "return", title: "After Enter", value: $typer.lineDelay, range: 0...3000, step: 50, unit: "ms")
-                SliderRow(icon: "timer", title: "Countdown", value: $typer.countdown, range: 1...15, step: 1, unit: "s")
-                HStack {
-                    Image(systemName: "arrow.turn.down.left").foregroundStyle(.secondary).frame(width: 18)
-                    Toggle("Press Enter after the last line", isOn: $typer.finalEnter)
-                    Spacer()
-                }
-                }
+                .contentShape(Rectangle())
             }
-            .disabled(typer.busy)
+            .buttonStyle(.plain)
+        } content: {
+            if showSettings {
+                VStack(spacing: 8) {
+                    ParamRow(title: "KEY DELAY", value: $typer.keyDelay, range: 0...200, step: 5, unit: "ms")
+                    ParamRow(title: "AFTER ENTER", value: $typer.lineDelay, range: 0...3000, step: 50, unit: "ms")
+                    ParamRow(title: "COUNTDOWN", value: $typer.countdown, range: 1...15, step: 1, unit: "s")
+                    Toggle(isOn: $typer.finalEnter) {
+                        Text("SEND ENTER AFTER LAST LINE").font(Theme.mono(11, .medium)).tracking(1).foregroundStyle(Theme.dim)
+                    }
+                    .toggleStyle(.switch).controlSize(.mini)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .disabled(typer.busy)
+                .transition(.opacity)
+            }
         }
     }
 
     @ViewBuilder var actionArea: some View {
         switch typer.phase {
         case .countdown(let n):
-            HStack(spacing: 16) {
+            HStack(spacing: 14) {
                 ZStack {
-                    Circle().stroke(.quaternary, lineWidth: 5)
+                    Circle().stroke(Color.white.opacity(0.08), lineWidth: 4)
                     Circle().trim(from: 0, to: Double(n) / max(typer.countdown, 1))
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .stroke(Theme.amber, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
+                        .shadow(color: Theme.amber, radius: 5)
                         .animation(.linear(duration: 1), value: n)
-                    Text("\(n)").font(.title2.weight(.bold)).monospacedDigit()
+                    Text("\(n)").font(Theme.mono(20, .heavy)).foregroundStyle(Theme.amber)
                         .contentTransition(.numericText())
                 }
-                .frame(width: 54, height: 54)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Click into the KVM window now").font(.headline)
-                    Text("Typing starts when the timer reaches zero.").font(.callout).foregroundStyle(.secondary)
+                .frame(width: 50, height: 50)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ARMED").font(Theme.mono(13, .bold)).tracking(2).foregroundStyle(Theme.amber)
+                    Text("Click into the KVM window now").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        .lineLimit(2)
                 }
-                Spacer()
-                Button("Cancel", role: .cancel) { typer.stop() }.controlSize(.large)
+                Spacer(minLength: 4)
+                Button("ABORT") { typer.stop() }.buttonStyle(GhostButtonStyle(color: Theme.red))
             }
+            .frame(minHeight: 50)
             .transition(.opacity.combined(with: .move(edge: .bottom)))
 
         case .typing:
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Typing…").font(.headline)
+                        Text("TRANSMITTING").font(Theme.mono(12, .bold)).tracking(2).foregroundStyle(Theme.magenta)
                         Spacer()
-                        Text("\(typer.progress) / \(typer.total)").monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(typer.progress)/\(typer.total)").font(Theme.mono(12, .semibold)).foregroundStyle(Theme.cyan)
                     }
-                    ProgressView(value: Double(typer.progress), total: Double(max(typer.total, 1)))
+                    NeonProgress(value: Double(typer.progress) / Double(max(typer.total, 1)))
                 }
-                Button(role: .destructive) { typer.stop() } label: {
-                    Label("Stop", systemImage: "stop.fill").frame(minWidth: 70)
-                }
-                .controlSize(.large)
+                Button { typer.stop() } label: { Label("STOP", systemImage: "stop.fill") }
+                    .buttonStyle(GhostButtonStyle(color: Theme.red))
             }
+            .frame(minHeight: 50)
             .transition(.opacity)
 
         default:
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 if case .done(let n) = typer.phase {
-                    Label("Done — typed \(n) characters", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green).font(.callout.weight(.medium))
+                    Text("✓ TRANSMISSION COMPLETE — \(n) CHARS")
+                        .font(Theme.mono(11, .semibold)).tracking(1).foregroundStyle(Theme.green)
+                        .shadow(color: Theme.green.opacity(0.6), radius: 4)
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 } else if typer.phase == .stopped {
-                    Label("Stopped", systemImage: "stop.circle.fill")
-                        .foregroundStyle(.secondary).font(.callout.weight(.medium))
+                    Text("■ ABORTED").font(Theme.mono(11, .semibold)).tracking(1).foregroundStyle(Theme.dim)
                 }
                 Button { editorFocused = false; typer.start() } label: {
-                    Label("Type into KVM", systemImage: "keyboard.badge.ellipsis")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                    Text("▶  TRANSMIT TO KVM").lineLimit(1).minimumScaleFactor(0.8)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(NeonButtonStyle())
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(typer.text.isEmpty || !typer.trusted)
-                Text("⌘↩ to start").font(.caption2).foregroundStyle(.tertiary)
             }
             .transition(.opacity)
         }
@@ -372,6 +534,7 @@ struct KVMTyperApp: App {
             ContentView()
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 600, height: 680)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 560, height: 640)
     }
 }
