@@ -2,7 +2,16 @@
 
 Copy-paste for KVM consoles that don't support it. Paste your commands into KVM Typer, click into the remote console (iDRAC, iLO, IPMI, Supermicro and other Java-based viewers), and it types them for you, key by key.
 
-<p align="center"><img src="docs/screenshot.png" alt="KVM Typer window" width="380"></p>
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/screenshot-windows.png" alt="KVM Typer on Windows 11" width="300"></td>
+    <td align="center"><img src="docs/screenshot-macos.png" alt="KVM Typer on macOS" width="300"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Windows</b></td>
+    <td align="center"><b>macOS</b></td>
+  </tr>
+</table>
 
 ## Download
 
