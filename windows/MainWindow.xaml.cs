@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using Microsoft.Win32;
 
 namespace KVMTyper;
 
@@ -17,7 +18,7 @@ public partial class MainWindow : Window
         LineDelaySlider.Value = settings.LineDelay;
         CountdownSlider.Value = settings.Countdown;
         FinalEnterBox.IsChecked = settings.FinalEnter;
-        SettingsExpander.IsExpanded = settings.ShowSettings;
+        ShowSettings(settings.ShowSettings);
         SetPinned(settings.Pinned);
 
         ready = true;
@@ -27,6 +28,15 @@ public partial class MainWindow : Window
 
         PreviewKeyDown += OnPreviewKeyDown;
         Closing += (_, _) => { cts?.Cancel(); SaveSettings(); };
+
+        // See-through window on Windows 11; follow light/dark changes while running.
+        SourceInitialized += (_, _) => Backdrop.Apply(this);
+        UserPreferenceChangedEventHandler onTheme = (_, e) =>
+        {
+            if (e.Category == UserPreferenceCategory.General) Dispatcher.BeginInvoke(() => Backdrop.Apply(this));
+        };
+        SystemEvents.UserPreferenceChanged += onTheme;
+        Closed += (_, _) => SystemEvents.UserPreferenceChanged -= onTheme;
     }
 
     // ---- Keyboard shortcuts: Ctrl+Enter starts, Ctrl+P pins, Esc stops ----
@@ -56,7 +66,7 @@ public partial class MainWindow : Window
     {
         Topmost = pinned;
         PinButton.IsChecked = pinned;
-        PinGlyph.Text = pinned ? "" : ""; // PinFill / Pin
+        PinGlyph.Text = pinned ? "\uE841" : "\uE718"; // PinFill / Pin
         PinButton.ToolTip = pinned
             ? "Unpin: stop keeping KVM Typer above other windows (Ctrl+P)"
             : "Pin: keep KVM Typer above other windows (Ctrl+P)";
@@ -93,9 +103,15 @@ public partial class MainWindow : Window
 
     void Slider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSliderLabels();
 
-    void Settings_Toggled(object sender, RoutedEventArgs e)
+    void SettingsHeader_Click(object sender, RoutedEventArgs e) =>
+        ShowSettings(SettingsGrid.Visibility != Visibility.Visible);
+
+    void ShowSettings(bool show)
     {
-        if (ready) settings.ShowSettings = SettingsExpander.IsExpanded;
+        SettingsGrid.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SettingsSummary.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        ChevronRotate.Angle = show ? 0 : -90;
+        settings.ShowSettings = show;
     }
 
     void UpdateSliderLabels()
@@ -104,6 +120,7 @@ public partial class MainWindow : Window
         KeyDelayText.Text = $"{KeyDelaySlider.Value:0} ms";
         LineDelayText.Text = $"{LineDelaySlider.Value:0} ms";
         CountdownText.Text = $"{CountdownSlider.Value:0} s";
+        SettingsSummary.Text = $"{KeyDelaySlider.Value:0} ms · {LineDelaySlider.Value:0} ms · {CountdownSlider.Value:0} s";
     }
 
     void SaveSettings()
