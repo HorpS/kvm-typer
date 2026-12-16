@@ -31,13 +31,16 @@ jobs:
           -p:EnableCompressionInSingleFile=true
           -o out
 
+      - name: Name the download
+        run: Move-Item out/KVMTyper.exe out/KVM-Typer-Windows.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: KVMTyper-windows-x64
-          path: out/KVMTyper.exe
+          path: out/KVM-Typer-Windows.exe
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" out/KVMTyper.exe --generate-notes --title "KVM Typer ${{ github.ref_name }}"
+        run: gh release create "${{ github.ref_name }}" out/KVM-Typer-Windows.exe --generate-notes --title "KVM Typer ${{ github.ref_name }}"

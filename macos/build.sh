@@ -2,6 +2,7 @@
 # Builds "KVM Typer.app" in this folder. Needs Xcode Command Line Tools (xcode-select --install).
 # Usage: ./build.sh            build only
 #        ./build.sh --install  build and copy to ~/Applications
+#        ./build.sh --zip      build and pack KVM-Typer-macOS.zip for a release
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="KVM Typer.app"
@@ -21,9 +22,19 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 cp Info.plist "$APP/Contents/Info.plist"
-swiftc -swift-version 5 -parse-as-library -O KVMTyper.swift -o "$APP/Contents/MacOS/KVMTyper"
+# Universal binary: runs on Apple Silicon and Intel Macs.
+for arch in arm64 x86_64; do
+  swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos26.0" KVMTyper.swift -o "$TMP/KVMTyper-$arch"
+done
+lipo -create "$TMP/KVMTyper-arm64" "$TMP/KVMTyper-x86_64" -output "$APP/Contents/MacOS/KVMTyper"
 codesign --force -s - "$APP"
 echo "==> Built $APP"
+
+if [[ "${1:-}" == "--zip" ]]; then
+  rm -f KVM-Typer-macOS.zip
+  ditto -c -k --keepParent "$APP" KVM-Typer-macOS.zip
+  echo "==> Packed KVM-Typer-macOS.zip"
+fi
 
 if [[ "${1:-}" == "--install" ]]; then
   osascript -e 'tell application id "local.kvmtyper" to quit' 2>/dev/null || true
