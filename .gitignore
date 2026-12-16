@@ -1,2 +1,5 @@
 *.app
 .DS_Store
+bin/
+obj/
+out/
