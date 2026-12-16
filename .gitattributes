@@ -1,0 +1,2 @@
+# Count the Windows UI layout files in GitHub's language stats
+*.xaml linguist-detectable
