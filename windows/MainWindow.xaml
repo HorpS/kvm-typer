@@ -6,6 +6,12 @@
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         Foreground="{DynamicResource TextFillColorPrimaryBrush}"
         Icon="pack://application:,,,/app.ico">
+    <!-- Content fills the whole window, like the Mac version: no separate title bar,
+         only the system's minimize / maximize / close buttons in the top-right corner. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="32" GlassFrameThickness="-1" ResizeBorderThickness="6"
+                      CornerRadius="0" UseAeroCaptionButtons="True"/>
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
@@ -110,6 +116,70 @@
             </Setter>
         </Style>
 
+        <!-- Windows 11 toggle switch (label on the left, switch on the right) -->
+        <Style x:Key="ToggleSwitch" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter VerticalAlignment="Center"/>
+                            <Grid Grid.Column="1" Width="40" Height="20" VerticalAlignment="Center">
+                                <Border x:Name="Track" CornerRadius="10" BorderThickness="1"
+                                        Background="{DynamicResource ControlAltFillColorSecondaryBrush}"
+                                        BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"/>
+                                <Ellipse x:Name="Knob" Width="12" Height="12" HorizontalAlignment="Left" Margin="4,0,0,0"
+                                         Fill="{DynamicResource TextFillColorSecondaryBrush}">
+                                    <Ellipse.RenderTransform>
+                                        <TranslateTransform x:Name="KnobMove"/>
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                            </Grid>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="KnobMove" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.15">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="KnobMove" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.15">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Knob" Property="Width" Value="14"/>
+                                <Setter TargetName="Knob" Property="Height" Value="14"/>
+                                <Setter TargetName="Knob" Property="Margin" Value="3,0,0,0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Invisible button used for the "Settings" header row -->
         <Style x:Key="Bare" TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/>
@@ -125,7 +195,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="20,12,20,20">
+    <Grid x:Name="Root" Margin="20,36,20,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*" MinHeight="120"/>
@@ -133,8 +203,8 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <Grid Grid.Row="0" Margin="2,0,0,16">
+        <!-- Header (also a handle for moving the window) -->
+        <Grid Grid.Row="0" Margin="2,0,0,16" Background="Transparent" MouseLeftButtonDown="Header_MouseDown">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -248,8 +318,8 @@
                             IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="Slider_Changed"/>
                     <TextBlock x:Name="CountdownText" Grid.Row="2" Grid.Column="2" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right"/>
 
-                    <CheckBox x:Name="FinalEnterBox" Grid.Row="3" Grid.ColumnSpan="3" Margin="0,8,0,0" FontSize="13"
-                              Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                    <CheckBox x:Name="FinalEnterBox" Grid.Row="3" Grid.ColumnSpan="3" Margin="0,8,0,2" FontSize="13"
+                              Style="{StaticResource ToggleSwitch}"
                               Content="Press Enter after the last line"/>
                 </Grid>
             </StackPanel>

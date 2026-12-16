@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Shell;
 using Microsoft.Win32;
 
 namespace KVMTyper;
@@ -37,6 +38,29 @@ public partial class MainWindow : Window
         };
         SystemEvents.UserPreferenceChanged += onTheme;
         Closed += (_, _) => SystemEvents.UserPreferenceChanged -= onTheme;
+
+        // The content runs up into the title bar only where the see-through backdrop exists;
+        // elsewhere a solid background would cover the minimize / maximize / close buttons.
+        if (!Backdrop.Supported) WindowChrome.SetWindowChrome(this, null);
+        UpdateMargin();
+        StateChanged += (_, _) => UpdateMargin();
+    }
+
+    void UpdateMargin()
+    {
+        if (!Backdrop.Supported) { Root.Margin = new Thickness(20, 12, 20, 20); return; }
+        // A maximized window hangs a few pixels past the screen edge; keep the content inside it.
+        Root.Margin = WindowState == WindowState.Maximized
+            ? new Thickness(28, 44, 28, 28)
+            : new Thickness(20, 36, 20, 20);
+    }
+
+    void Header_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else if (e.ButtonState == MouseButtonState.Pressed)
+            DragMove();
     }
 
     // ---- Keyboard shortcuts: Ctrl+Enter starts, Ctrl+P pins, Esc stops ----
