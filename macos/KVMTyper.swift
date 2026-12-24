@@ -54,30 +54,87 @@ enum Keys {
         post(key, down: false, shift: shift)
         if shift { usleep(5_000); post(56, down: false, shift: false) }
     }
+
+    /// Presses one key by its code, held long enough for a booting server to notice.
+    static func press(_ key: CGKeyCode) {
+        post(key, down: true, shift: false); usleep(50_000)
+        post(key, down: false, shift: false)
+    }
+
+    /// Roughly how long typing takes, in seconds.
+    static func duration(of chars: [Character], keyDelay: Double, lineDelay: Double) -> Double {
+        chars.reduce(0) { $0 + cost(of: $1, keyDelay: keyDelay, lineDelay: lineDelay) }
+    }
+
+    static func cost(of c: Character, keyDelay: Double, lineDelay: Double) -> Double {
+        ((map[c]?.1 == true ? 20 : 10) + (c == "\n" ? lineDelay : keyDelay)) / 1000
+    }
+}
+
+/// A key that can be pressed over and over, e.g. to catch a server's boot menu.
+struct RepeatKey: Identifiable, Equatable {
+    let id: String, code: CGKeyCode, hint: String
+
+    static let all: [RepeatKey] = [
+        .init(id: "F1", code: 122, hint: "Setup on Lenovo"),
+        .init(id: "F2", code: 120, hint: "BIOS setup on Dell and Intel"),
+        .init(id: "F3", code: 99, hint: ""),
+        .init(id: "F4", code: 118, hint: ""),
+        .init(id: "F5", code: 96, hint: ""),
+        .init(id: "F6", code: 97, hint: "Boot menu on Intel"),
+        .init(id: "F7", code: 98, hint: ""),
+        .init(id: "F8", code: 100, hint: "Boot menu on ASUS"),
+        .init(id: "F9", code: 101, hint: "Setup on HPE"),
+        .init(id: "F10", code: 109, hint: "Lifecycle Controller on Dell"),
+        .init(id: "F11", code: 103, hint: "Boot menu on Supermicro, Dell and HPE"),
+        .init(id: "F12", code: 111, hint: "Boot menu on Lenovo, network boot on many others"),
+        .init(id: "Del", code: 117, hint: "BIOS setup on Supermicro, ASUS and many others"),
+        .init(id: "Ins", code: 114, hint: ""),
+        .init(id: "Esc", code: 53, hint: ""),
+        .init(id: "Enter", code: 36, hint: ""),
+        .init(id: "Space", code: 49, hint: ""),
+        .init(id: "Tab", code: 48, hint: ""),
+    ]
+}
+
+/// "12 s", "2 min 5 s"
+func timeText(_ seconds: Double) -> String {
+    let s = max(1, Int(seconds.rounded(.up)))
+    if s < 60 { return "\(s) s" }
+    return s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s"
 }
 
 // MARK: - Model
 
 final class Typer: ObservableObject {
-    enum Phase: Equatable { case idle, countdown(Int), typing, done(Int), stopped }
+    enum Phase: Equatable { case idle, countdown(Int), typing, repeating, finished(String), stopped(String) }
+    enum Mode: String { case text, key }
 
     @Published var text = ""
     @Published var phase: Phase = .idle
     @Published var progress = 0
     @Published var total = 0
+    @Published var secondsLeft = 0.0
     @Published var trusted = AXIsProcessTrusted()
 
     @AppStorage("keyDelay") var keyDelay: Double = 30
     @AppStorage("lineDelay") var lineDelay: Double = 300
     @AppStorage("countdown") var countdown: Double = 5
     @AppStorage("finalEnter") var finalEnter = true
+    @AppStorage("mode") var mode: Mode = .text
+    @AppStorage("repeatKey") var repeatKeyID = "Del"
+    @AppStorage("repeatEvery") var repeatEvery: Double = 300
+    @AppStorage("repeatMinutes") var repeatMinutes: Double = 5
+
+    var repeatKey: RepeatKey { RepeatKey.all.first { $0.id == repeatKeyID } ?? RepeatKey.all[0] }
 
     private var cancelled = false
+    private var ownWindowInFront = true
     private var timer: Timer?
 
     var busy: Bool {
         if case .countdown = phase { return true }
-        return phase == .typing
+        return phase == .typing || phase == .repeating
     }
 
     init() {
@@ -86,6 +143,13 @@ final class Typer: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             let t = AXIsProcessTrusted()
             if self?.trusted != t { self?.trusted = t }
+        }
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.ownWindowInFront = true
+        }
+        center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.ownWindowInFront = false
         }
     }
 
@@ -99,35 +163,104 @@ final class Typer: ObservableObject {
 
     func stop() { cancelled = true }
 
-    func start() {
+    /// The characters that will actually be typed.
+    var prepared: [Character] {
         var t = Keys.normalize(text)
         if !finalEnter { while t.hasSuffix("\n") { t.removeLast() } }
-        guard !t.isEmpty, trusted else { return }
-        let chars = Array(t).filter { Keys.map[$0] != nil }
-        let kd = keyDelay, ld = lineDelay, cd = Int(countdown)
+        return Array(t).filter { Keys.map[$0] != nil }
+    }
+
+    func start() {
+        guard trusted, !busy else { return }
+        switch mode {
+        case .text: startTyping()
+        case .key: startRepeating()
+        }
+    }
+
+    /// Runs the countdown and then `work` in the background; `work` returns the result to show.
+    private func run(_ work: @escaping () -> Phase) {
+        let cd = Int(countdown)
         cancelled = false
-        total = chars.count
-        progress = 0
         phase = .countdown(cd)
+        // Keeps macOS from slowing the app down while another window is in front.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Typing into the console")
 
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             for i in stride(from: cd, to: 0, by: -1) {
                 if cancelled { break }
                 DispatchQueue.main.async { self.phase = .countdown(i) }
-                Thread.sleep(forTimeInterval: 1)
+                pause(1)
             }
-            if !cancelled { DispatchQueue.main.async { self.phase = .typing } }
+            let result = cancelled ? .stopped("") : work()
+            DispatchQueue.main.async {
+                ProcessInfo.processInfo.endActivity(activity)
+                self.phase = result
+            }
+        }
+    }
+
+    /// Sleeps in short steps so that Stop works right away.
+    private func pause(_ seconds: Double) {
+        let end = Date().addingTimeInterval(seconds)
+        while !cancelled {
+            let left = end.timeIntervalSinceNow
+            if left <= 0 { return }
+            Thread.sleep(forTimeInterval: min(left, 0.05))
+        }
+    }
+
+    private func startTyping() {
+        let chars = prepared
+        guard !chars.isEmpty else { return }
+        let kd = keyDelay, ld = lineDelay
+        let estimate = Keys.duration(of: chars, keyDelay: kd, lineDelay: ld)
+        total = chars.count
+        progress = 0
+        secondsLeft = estimate
+
+        run { [self] in
+            DispatchQueue.main.async { self.phase = .typing }
+            let started = Date()
+            var expected = 0.0, typed = 0
             for (i, c) in chars.enumerated() {
                 if cancelled { break }
                 Keys.type(c)
+                typed = i + 1
+                pause((c == "\n" ? ld : kd) / 1000)
+                expected += Keys.cost(of: c, keyDelay: kd, lineDelay: ld)
                 if i % 4 == 0 || i == chars.count - 1 {
-                    DispatchQueue.main.async { self.progress = i + 1 }
+                    // Correct the estimate by how fast it has really been going.
+                    let elapsed = Date().timeIntervalSince(started)
+                    let pace = elapsed > 1 ? elapsed / expected : 1
+                    let left = max(0, (estimate - expected) * pace)
+                    DispatchQueue.main.async { self.progress = i + 1; self.secondsLeft = left }
                 }
-                Thread.sleep(forTimeInterval: (c == "\n" ? ld : kd) / 1000)
             }
-            DispatchQueue.main.async {
-                self.phase = self.cancelled ? .stopped : .done(chars.count)
+            return typed < chars.count ? .stopped("after \(typed) of \(chars.count) characters")
+                                       : .finished("Done, \(typed) characters typed")
+        }
+    }
+
+    private func startRepeating() {
+        let key = repeatKey, every = repeatEvery / 1000, limit = repeatMinutes * 60
+        progress = 0
+        secondsLeft = limit
+
+        run { [self] in
+            DispatchQueue.main.async { self.phase = .repeating }
+            let end = Date().addingTimeInterval(limit)
+            var presses = 0
+            while !cancelled && Date() < end {
+                // Never press keys into KVM Typer itself: Space or Enter would click its own buttons.
+                let skip = DispatchQueue.main.sync { self.ownWindowInFront }
+                if !skip { Keys.press(key.code); presses += 1 }
+                let n = presses
+                DispatchQueue.main.async { self.progress = n; self.secondsLeft = max(0, end.timeIntervalSinceNow) }
+                pause(every)
             }
+            let times = presses == 1 ? "once" : "\(presses) times"
+            return Date() < end ? .stopped("after pressing \(key.id) \(times)") : .finished("Done, pressed \(key.id) \(times)")
         }
     }
 }
@@ -190,6 +323,7 @@ struct ContentView: View {
         switch typer.phase {
         case .countdown: return ("Starting", .primary)
         case .typing: return ("Typing", .primary)
+        case .repeating: return ("Pressing", .primary)
         default: return typer.trusted ? ("Ready", .primary) : ("No access", .secondary)
         }
     }
@@ -199,7 +333,8 @@ struct ContentView: View {
             VStack(spacing: 14) {
                 header
                 if !typer.trusted { permissionBanner.transition(.opacity.combined(with: .scale(scale: 0.97))) }
-                editor
+                modePicker
+                if typer.mode == .text { editor } else { keyPicker }
                 settings
                 actionArea
             }
@@ -209,7 +344,7 @@ struct ContentView: View {
         .padding(.bottom, 18)
         .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         .background(WindowLevelSetter(floating: pinned))
-                .animation(.spring(duration: 0.4), value: typer.phase)
+        .animation(.spring(duration: 0.4), value: typer.phase)
         .animation(.spring(duration: 0.4), value: typer.trusted)
     }
 
@@ -258,6 +393,62 @@ struct ContentView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
     }
 
+    var modePicker: some View {
+        Picker("Mode", selection: $typer.mode) {
+            Text("Type text").tag(Typer.Mode.text)
+            Text("Repeat a key").tag(Typer.Mode.key)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .disabled(typer.busy)
+    }
+
+    var keyPicker: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Pressed again and again until you click Stop. Handy for catching a boot menu or BIOS setup while a server restarts.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 8) {
+                    ForEach(RepeatKey.all) { key in
+                        let selected = key == typer.repeatKey
+                        Button { typer.repeatKeyID = key.id } label: {
+                            Text(key.id)
+                                .font(.callout.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? Color.white : Color.primary)
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity, minHeight: 28)
+                                .background(selected ? Color.accentColor : Color.primary.opacity(0.08), in: .rect(cornerRadius: 9))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(key.hint)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                Text(typer.repeatKey.hint.isEmpty ? " " : "\(typer.repeatKey.id): \(typer.repeatKey.hint)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .disabled(typer.busy)
+        }
+        .layoutPriority(1)
+    }
+
+    var countText: String {
+        let base = "\(lines) lines · \(typer.text.count) characters"
+        let chars = typer.prepared
+        guard !chars.isEmpty else { return base }
+        return base + " · about " + timeText(Keys.duration(of: chars, keyDelay: typer.keyDelay, lineDelay: typer.lineDelay))
+    }
+
+    var settingsSummary: String {
+        typer.mode == .text
+            ? "\(Int(typer.keyDelay)) ms · \(Int(typer.lineDelay)) ms · \(Int(typer.countdown)) s"
+            : "\(Int(typer.repeatEvery)) ms · \(Int(typer.repeatMinutes)) min · \(Int(typer.countdown)) s"
+    }
+
     var editor: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 10) {
@@ -278,7 +469,7 @@ struct ContentView: View {
                 .frame(minHeight: 70, maxHeight: .infinity)
 
                 HStack(spacing: 8) {
-                    Text("\(lines) lines · \(typer.text.count) characters")
+                    Text(countText)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if !unsupported.isEmpty {
                         Label("Skips \(String(unsupported.prefix(10)))", systemImage: "exclamationmark.triangle")
@@ -310,7 +501,7 @@ struct ContentView: View {
                         Text("Settings").font(.callout.weight(.semibold))
                         Spacer()
                         if !showSettings {
-                            Text("\(Int(typer.keyDelay)) ms · \(Int(typer.lineDelay)) ms · \(Int(typer.countdown)) s")
+                            Text(settingsSummary)
                                 .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                         }
                         Image(systemName: "chevron.down")
@@ -323,14 +514,21 @@ struct ContentView: View {
 
                 if showSettings {
                     VStack(spacing: 10) {
-                        ParamRow(title: "Key delay", value: $typer.keyDelay, range: 0...200, step: 5, unit: "ms")
-                        ParamRow(title: "After Enter", value: $typer.lineDelay, range: 0...3000, step: 50, unit: "ms")
-                        ParamRow(title: "Countdown", value: $typer.countdown, range: 1...15, step: 1, unit: "s")
-                        Toggle(isOn: $typer.finalEnter) {
-                            Text("Press Enter after the last line").font(.callout).foregroundStyle(.secondary)
+                        if typer.mode == .text {
+                            ParamRow(title: "Key delay", value: $typer.keyDelay, range: 0...200, step: 5, unit: "ms")
+                            ParamRow(title: "After Enter", value: $typer.lineDelay, range: 0...3000, step: 50, unit: "ms")
+                        } else {
+                            ParamRow(title: "Press every", value: $typer.repeatEvery, range: 100...2000, step: 50, unit: "ms")
+                            ParamRow(title: "Stop after", value: $typer.repeatMinutes, range: 1...30, step: 1, unit: "min")
                         }
-                        .toggleStyle(.switch).controlSize(.small)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        ParamRow(title: "Countdown", value: $typer.countdown, range: 1...15, step: 1, unit: "s")
+                        if typer.mode == .text {
+                            Toggle(isOn: $typer.finalEnter) {
+                                Text("Press Enter after the last line").font(.callout).foregroundStyle(.secondary)
+                            }
+                            .toggleStyle(.switch).controlSize(.small)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     .disabled(typer.busy)
                     .transition(.opacity)
@@ -355,7 +553,7 @@ struct ContentView: View {
                 .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Click into the KVM window").font(.callout.weight(.semibold))
-                    Text("Typing starts when the timer ends").font(.caption).foregroundStyle(.secondary)
+                    Text(typer.mode == .text ? "Typing starts when the timer ends" : "\(typer.repeatKey.id) is pressed when the timer ends").font(.caption).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
@@ -371,7 +569,7 @@ struct ContentView: View {
                     HStack {
                         Text("Typing…").font(.callout.weight(.semibold))
                         Spacer()
-                        Text("\(typer.progress) / \(typer.total)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(typer.progress) / \(typer.total) · \(timeText(typer.secondsLeft)) left").font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
                     ProgressView(value: Double(typer.progress), total: Double(max(typer.total, 1))).tint(.primary)
                 }
@@ -382,17 +580,34 @@ struct ContentView: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 22))
             .transition(.opacity)
 
+        case .repeating:
+            HStack(spacing: 14) {
+                ProgressView().controlSize(.small)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pressing \(typer.repeatKey.id)").font(.callout.weight(.semibold))
+                    Text("\(typer.progress) times · stops in \(timeText(typer.secondsLeft))")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                Button { typer.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                    .buttonStyle(.glass)
+            }
+            .padding(12)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .transition(.opacity)
+
         default:
             VStack(spacing: 8) {
-                if case .done(let n) = typer.phase {
-                    Label("Done, \(n) characters typed", systemImage: "checkmark")
+                if case .finished(let message) = typer.phase {
+                    Label(message, systemImage: "checkmark")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                } else if typer.phase == .stopped {
-                    Label("Stopped", systemImage: "stop.circle")
-                        .font(.caption).foregroundStyle(.secondary)
+                } else if case .stopped(let message) = typer.phase {
+                    Label(message.isEmpty ? "Stopped" : "Stopped \(message)", systemImage: "stop.circle")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Button { editorFocused = false; typer.start() } label: {
-                    Text("Type into KVM")
+                    Text(typer.mode == .text ? "Type into KVM" : "Keep pressing \(typer.repeatKey.id)")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
@@ -401,7 +616,7 @@ struct ContentView: View {
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(typer.text.isEmpty || !typer.trusted)
+                .disabled((typer.mode == .text && typer.text.isEmpty) || !typer.trusted)
             }
             .transition(.opacity)
         }
@@ -419,6 +634,6 @@ struct KVMTyperApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 540, height: 620)
+        .defaultSize(width: 540, height: 660)
     }
 }
