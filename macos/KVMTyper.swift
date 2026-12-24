@@ -115,13 +115,13 @@ final class Typer: ObservableObject {
     @Published var progress = 0
     @Published var total = 0
     @Published var secondsLeft = 0.0
+    @Published var mode: Mode = .text   // not remembered: the app always opens ready for text
     @Published var trusted = AXIsProcessTrusted()
 
     @AppStorage("keyDelay") var keyDelay: Double = 30
     @AppStorage("lineDelay") var lineDelay: Double = 300
     @AppStorage("countdown") var countdown: Double = 5
     @AppStorage("finalEnter") var finalEnter = true
-    @AppStorage("mode") var mode: Mode = .text
     @AppStorage("repeatKey") var repeatKeyID = "Del"
     @AppStorage("repeatEvery") var repeatEvery: Double = 300
     @AppStorage("repeatMinutes") var repeatMinutes: Double = 5
@@ -333,26 +333,26 @@ struct ContentView: View {
             VStack(spacing: 14) {
                 header
                 if !typer.trusted { permissionBanner.transition(.opacity.combined(with: .scale(scale: 0.97))) }
-                modePicker
                 if typer.mode == .text { editor } else { keyPicker }
                 settings
                 actionArea
             }
         }
         .padding(.horizontal, 18)
-        .padding(.top, 36)        // clears the window's traffic-light buttons
+        .padding(.top, 2)         // the title bar area above already clears the traffic-light buttons
         .padding(.bottom, 18)
         .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         .background(WindowLevelSetter(floating: pinned))
         .animation(.spring(duration: 0.4), value: typer.phase)
         .animation(.spring(duration: 0.4), value: typer.trusted)
+        .animation(.spring(duration: 0.3), value: typer.mode)
     }
 
     var header: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("KVM Typer").font(.title2.weight(.semibold))
-                Text("Types your text into a remote console")
+                Text(typer.mode == .text ? "Types your text into a remote console" : "Keeps pressing one key in a remote console")
                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -363,6 +363,16 @@ struct ContentView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .glassEffect(.regular, in: .capsule)
             .fixedSize()
+            Button { typer.mode = typer.mode == .text ? .key : .text } label: {
+                Image(systemName: typer.mode == .text ? "repeat" : "text.cursor")
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .help(typer.mode == .text ? "Repeat a key, for boot menus and BIOS setup" : "Back to typing text")
+            .accessibilityLabel(typer.mode == .text ? "Repeat a key" : "Back to typing text")
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(typer.busy)
             Button { pinned.toggle() } label: {
                 Image(systemName: pinned ? "pin.fill" : "pin")
                     .rotationEffect(.degrees(pinned ? 0 : 45))
@@ -391,16 +401,6 @@ struct ContentView: View {
         }
         .padding(14)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    }
-
-    var modePicker: some View {
-        Picker("Mode", selection: $typer.mode) {
-            Text("Type text").tag(Typer.Mode.text)
-            Text("Repeat a key").tag(Typer.Mode.key)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .disabled(typer.busy)
     }
 
     var keyPicker: some View {
@@ -634,6 +634,6 @@ struct KVMTyperApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 540, height: 660)
+        .defaultSize(width: 540, height: 600)
     }
 }

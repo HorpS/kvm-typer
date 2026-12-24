@@ -24,7 +24,6 @@ public partial class MainWindow : Window
         RepeatEverySlider.Value = settings.RepeatEvery;
         RepeatMinutesSlider.Value = settings.RepeatMinutes;
         AddKeyButtons();
-        (settings.RepeatMode ? KeyModeButton : TextModeButton).IsChecked = true;
         ShowSettings(settings.ShowSettings);
         SetPinned(settings.Pinned);
 
@@ -56,8 +55,8 @@ public partial class MainWindow : Window
         if (!Backdrop.Supported) { Root.Margin = new Thickness(20, 12, 20, 20); return; }
         // A maximized window hangs a few pixels past the screen edge; keep the content inside it.
         Root.Margin = WindowState == WindowState.Maximized
-            ? new Thickness(28, 44, 28, 28)
-            : new Thickness(20, 36, 20, 20);
+            ? new Thickness(28, 22, 28, 28)
+            : new Thickness(20, 14, 20, 20);
     }
 
     void Header_MouseDown(object sender, MouseButtonEventArgs e)
@@ -68,7 +67,7 @@ public partial class MainWindow : Window
             DragMove();
     }
 
-    // ---- Keyboard shortcuts: Ctrl+Enter starts, Ctrl+P pins, Esc stops ----
+    // ---- Keyboard shortcuts: Ctrl+Enter starts, Ctrl+P pins, Ctrl+R switches mode, Esc stops ----
 
     void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -80,6 +79,10 @@ public partial class MainWindow : Window
         else if (ctrl && e.Key == Key.P)
         {
             SetPinned(!Topmost); e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.R && cts == null)
+        {
+            ModeButton.IsChecked = !RepeatMode; UpdateMode(); e.Handled = true;
         }
         else if (e.Key == Key.Escape && cts != null)
         {
@@ -104,7 +107,8 @@ public partial class MainWindow : Window
 
     // ---- Mode: type text, or repeat one key ----
 
-    bool RepeatMode => KeyModeButton.IsChecked == true;
+    // Not remembered: the app always opens ready for text.
+    bool RepeatMode => ModeButton.IsChecked == true;
     RepeatKey SelectedKey => RepeatKey.Find(settings.RepeatKey);
 
     void AddKeyButtons()
@@ -123,7 +127,7 @@ public partial class MainWindow : Window
         }
     }
 
-    void Mode_Checked(object sender, RoutedEventArgs e) => UpdateMode();
+    void ModeButton_Click(object sender, RoutedEventArgs e) => UpdateMode();
 
     void UpdateMode()
     {
@@ -136,6 +140,11 @@ public partial class MainWindow : Window
         foreach (UIElement el in new UIElement[] { KeyCard, RepeatEveryLabel, RepeatEverySlider, RepeatEveryText,
                                                    RepeatMinutesLabel, RepeatMinutesSlider, RepeatMinutesText })
             el.Visibility = repeat;
+
+        ModeButton.ToolTip = RepeatMode
+            ? "Back to typing text (Ctrl+R)"
+            : "Repeat a key, for boot menus and BIOS setup (Ctrl+R)";
+        Subtitle.Text = RepeatMode ? "Keeps pressing one key in a remote console" : "Types your text into a remote console";
 
         var key = SelectedKey;
         KeyHint.Text = key.Hint.Length > 0 ? $"{key.Name}: {key.Hint}" : " ";
@@ -225,7 +234,6 @@ public partial class MainWindow : Window
         settings.LineDelay = LineDelaySlider.Value;
         settings.Countdown = CountdownSlider.Value;
         settings.FinalEnter = FinalEnterBox.IsChecked == true;
-        settings.RepeatMode = RepeatMode;
         settings.RepeatEvery = RepeatEverySlider.Value;
         settings.RepeatMinutes = RepeatMinutesSlider.Value;
         settings.Save();
@@ -249,7 +257,7 @@ public partial class MainWindow : Window
         PasteButton.IsEnabled = idle;
         ClearButton.IsEnabled = idle && Input.Text.Length > 0;
         SettingsGrid.IsEnabled = idle;
-        ModePanel.IsEnabled = idle;
+        ModeButton.IsEnabled = idle;
         KeyGrid.IsEnabled = idle;
         StatusText.Text = p switch { Phase.Countdown => "Starting", Phase.Typing => RepeatMode ? "Pressing" : "Typing", _ => "Ready" };
     }

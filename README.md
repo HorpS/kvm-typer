@@ -48,7 +48,7 @@ Tip: click the **pin** button to keep KVM Typer above other windows while you wo
 
 ### Catch a boot menu or BIOS setup
 
-1. Switch to **Repeat a key** at the top and choose the key.
+1. Click the small **repeat** button (two arrows) next to the pin and choose the key. Click it again to go back to typing text.
 2. Click **Keep pressing …**, then click inside the KVM console window before the countdown ends.
 3. Restart the server. KVM Typer keeps pressing the key until you click **Stop** or the **Stop after** time runs out.
 
