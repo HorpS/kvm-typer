@@ -1,6 +1,6 @@
 # KVM Typer
 
-Copy-paste for KVM consoles that don't support it. Paste your commands into KVM Typer, click into the remote console (iDRAC, iLO, IPMI, Supermicro and other Java-based viewers), and it types them for you, key by key.
+Copy-paste for KVM consoles that don't support it. Paste your commands into KVM Typer, click into the remote console (iDRAC, iLO, IPMI, Supermicro and other Java-based viewers), and it types them for you, key by key. It can also keep pressing one key, like F11 or Del, so you don't miss the boot menu while a server restarts.
 
 <table align="center">
   <tr>
@@ -20,7 +20,7 @@ Copy-paste for KVM consoles that don't support it. Paste your commands into KVM 
 | **Windows** 10 or 11 | [**KVM-Typer-Windows.exe**](https://github.com/HorpS/kvm-typer/releases/latest/download/KVM-Typer-Windows.exe) |
 | **Mac** with macOS 26 (Tahoe) or later | [**KVM-Typer-macOS.zip**](https://github.com/HorpS/kvm-typer/releases/latest/download/KVM-Typer-macOS.zip) |
 
-Free and open source. Nothing to install besides the app itself.
+Free and open source. Nothing to install besides the app itself. Need an older version? Every release stays available on the [releases page](https://github.com/HorpS/kvm-typer/releases).
 
 ### First start on Windows
 
@@ -42,7 +42,27 @@ Free and open source. Nothing to install besides the app itself.
 3. A countdown starts. **Click inside the KVM console window** before it ends.
 4. KVM Typer types the text there. Each line ends with Enter, so each command runs. Click **Stop** to end early.
 
+Under the text box you can see about how long the typing will take. While it types, you see the time left.
+
 Tip: click the **pin** button to keep KVM Typer above other windows while you work in the console.
+
+### Catch a boot menu or BIOS setup
+
+1. Switch to **Repeat a key** at the top and choose the key.
+2. Click **Keep pressing …**, then click inside the KVM console window before the countdown ends.
+3. Restart the server. KVM Typer keeps pressing the key until you click **Stop** or the **Stop after** time runs out.
+
+It pauses while KVM Typer itself is the window in front, so click back into the console if you leave it.
+
+Common keys (they can differ between models, so check what the server shows on screen):
+
+| Server | BIOS setup | Boot menu |
+| --- | --- | --- |
+| Supermicro | Del | F11 |
+| Dell | F2 | F11 |
+| HPE | F9 | F11 |
+| Lenovo | F1 | F12 |
+| Intel | F2 | F6 |
 
 ### Settings
 
@@ -50,6 +70,7 @@ Tip: click the **pin** button to keep KVM Typer above other windows while you wo
 - **After Enter**: pause after each line. Raise it if commands need time to finish before the next one.
 - **Countdown**: how many seconds you have to click into the console.
 - **Press Enter after the last line**: turn off to type the last command without running it, so you can check it first.
+- **Press every** and **Stop after** (Repeat a key): how often the key is pressed, and when it stops by itself.
 
 ### If something goes wrong
 
@@ -62,16 +83,20 @@ Tip: click the **pin** button to keep KVM Typer above other windows while you wo
 
 ## Privacy
 
-KVM Typer works fully offline and never sends anything anywhere. It doesn't save the text you paste; it only remembers its settings. It reads the clipboard only when you click **Paste**, and presses keys only after you click **Type into KVM**.
+KVM Typer works fully offline and never sends anything anywhere. It doesn't save the text you paste; it only remembers its settings. It reads the clipboard only when you click **Paste**, and presses keys only after you start it.
 
 ## For developers
 
 The two versions are separate apps with the same features:
 
-- [`macos/`](macos): Swift and SwiftUI. Build with Xcode Command Line Tools: `cd macos && ./build.sh --install` (or `--zip` to make the release zip).
-- [`windows/`](windows): C# and WPF (.NET 10). Built automatically by [GitHub Actions](.github/workflows/windows.yml) on every change; to build locally with the .NET 10 SDK: `cd windows && dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out`.
+- [`macos/`](macos): Swift and SwiftUI. Build with Xcode Command Line Tools: `cd macos && ./build.sh --install`.
+- [`windows/`](windows): C# and WPF (.NET 10). Build with the .NET 10 SDK: `cd windows && dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out`.
 
-Making a release: push a tag like `v1.1.0`. GitHub builds the Windows file and creates the release; then attach the Mac zip with `gh release upload v1.1.0 macos/KVM-Typer-macOS.zip`.
+[GitHub Actions](.github/workflows/build.yml) builds both on every change.
+
+**Making a release:** set the new version in `macos/Info.plist` and `windows/KVMTyper.csproj`, then push a tag like `v1.2.0`. GitHub builds both apps and publishes the release once both are ready.
+
+**Mac signing:** every release is signed with the same self-made certificate, so macOS keeps the Accessibility permission after an update. It was created once with `macos/setup_signing.sh`. If it is ever lost and replaced, users have to allow the app again.
 
 ## License
 

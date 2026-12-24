@@ -225,7 +225,7 @@
                     <TextBlock x:Name="StatusText" Text="Ready" FontSize="12" FontWeight="SemiBold"/>
                 </StackPanel>
             </Border>
-            <ToggleButton x:Name="PinButton" Grid.Column="2" Style="{StaticResource Pill}" Width="32" Height="32" Padding="0"
+            <ToggleButton x:Name="PinButton" AutomationProperties.Name="Keep above other windows" Grid.Column="2" Style="{StaticResource Pill}" Width="32" Height="32" Padding="0"
                           VerticalAlignment="Center" Click="PinButton_Click">
                 <TextBlock x:Name="PinGlyph" FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE718;"/>
             </ToggleButton>
@@ -277,13 +277,13 @@
                     <TextBlock x:Name="WarningText" Grid.Column="1" Style="{StaticResource Dim}" Margin="10,0"
                                TextTrimming="CharacterEllipsis"
                                ToolTip="Only English letters, digits and standard symbols can be typed."/>
-                    <Button x:Name="PasteButton" Grid.Column="2" Style="{StaticResource Pill}" Click="Paste_Click">
+                    <Button x:Name="PasteButton" AutomationProperties.Name="Paste" Grid.Column="2" Style="{StaticResource Pill}" Click="Paste_Click">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE77F;" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/>
                             <TextBlock Text="Paste" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="ClearButton" Grid.Column="3" Style="{StaticResource Pill}" Padding="10,5" Margin="6,0,0,0"
+                    <Button x:Name="ClearButton" AutomationProperties.Name="Clear" Grid.Column="3" Style="{StaticResource Pill}" Padding="10,5" Margin="6,0,0,0"
                             ToolTip="Clear" Click="Clear_Click">
                         <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE711;" VerticalAlignment="Center"/>
                     </Button>
@@ -294,7 +294,7 @@
         <!-- Settings -->
         <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,0,0,16">
             <StackPanel>
-                <Button Style="{StaticResource Bare}" Click="SettingsHeader_Click">
+                <Button Style="{StaticResource Bare}" AutomationProperties.Name="Show or hide settings" Click="SettingsHeader_Click">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -398,7 +398,7 @@
                         </Grid>
                         <ProgressBar x:Name="TypingProgress" Height="4" Margin="0,8,0,0"/>
                     </StackPanel>
-                    <Button Grid.Column="1" Style="{StaticResource Pill}" Margin="14,0,0,0" VerticalAlignment="Center" Click="Stop_Click">
+                    <Button Grid.Column="1" AutomationProperties.Name="Stop" Style="{StaticResource Pill}" Margin="14,0,0,0" VerticalAlignment="Center" Click="Stop_Click">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE71A;" FontSize="11" VerticalAlignment="Center" Margin="0,0,7,0"/>
                             <TextBlock Text="Stop" VerticalAlignment="Center"/>
