@@ -34,6 +34,23 @@ static class TargetWindow
     public static bool Exists(IntPtr window) => IsWindow(window);
 }
 
+/// What the user is doing with their own mouse and keyboard.
+static class UserInput
+{
+    [DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(int key);
+
+    /// Pressed now or since the last look.
+    static bool Pressed(int key) => GetAsyncKeyState(key) != 0;
+
+    /// A click may be about to bring another window to the front.
+    public static bool Clicking => Pressed(0x01) | Pressed(0x02);
+
+    /// Held down, these (Ctrl, Alt, Windows) would turn typed letters into shortcuts.
+    public static bool HoldingModifier =>
+        GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x12) < 0 || GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0;
+}
+
 static class CapsLock
 {
     [DllImport("user32.dll")]

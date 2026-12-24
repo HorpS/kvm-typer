@@ -274,15 +274,27 @@ public partial class MainWindow : Window
             : "Typing starts when the timer ends";
     }
 
-    const string OtherWindow = "Click back into the KVM window", CapsLockOn = "Turn off Caps Lock to go on";
+    const string OtherWindow = "Click back into the KVM window", CapsLockOn = "Turn off Caps Lock to go on",
+        ModifierHeld = "Let go of Ctrl, Alt and Windows";
 
-    /// Waits while another window is in front or, for text, while Caps Lock is on (or until `expired`).
+    /// Waits while another window is in front, a modifier key is held or, for text, Caps Lock is on (or until `expired`).
     /// Returns null when it's safe to press the next key, otherwise why to stop. Runs in the background.
     string? WaitUntilSafe(IntPtr target, bool text, CancellationToken token, Func<bool>? expired = null)
     {
         string? Problem() =>
-            TargetWindow.InFront() != target ? OtherWindow : text && CapsLock.IsOn ? CapsLockOn : null;
+            TargetWindow.InFront() != target ? OtherWindow
+            : UserInput.HoldingModifier ? ModifierHeld
+            : text && CapsLock.IsOn ? CapsLockOn : null;
 
+        // Hold the next key back for a moment around a click or shortcut, until it's clear which window it leads to.
+        var noticed = Stopwatch.StartNew();
+        long quietSince = -150;
+        while (!token.IsCancellationRequested && noticed.ElapsedMilliseconds < 1000)
+        {
+            if (UserInput.Clicking | UserInput.HoldingModifier) quietSince = noticed.ElapsedMilliseconds;
+            if (noticed.ElapsedMilliseconds - quietSince >= 150) break;
+            token.WaitHandle.WaitOne(10);
+        }
         if (token.IsCancellationRequested) return "";
         string? current = Problem();
         if (current == null) return null;

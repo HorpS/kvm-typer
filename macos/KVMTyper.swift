@@ -168,6 +168,21 @@ struct TargetWindow {
     }
 }
 
+/// What the user is doing with their own mouse and keyboard.
+enum UserInput {
+    /// A click may be about to bring another window to the front.
+    static var clicking: Bool {
+        [CGEventType.leftMouseDown, .rightMouseDown].contains {
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < 0.25
+        } || CGEventSource.buttonState(.hidSystemState, button: .left)
+    }
+
+    /// Held down, these would turn typed letters into shortcuts.
+    static var holdingModifier: Bool {
+        !CGEventSource.flagsState(.hidSystemState).isDisjoint(with: [.maskControl, .maskAlternate, .maskCommand])
+    }
+}
+
 enum CapsLock {
     private static let connection: io_connect_t = {
         var c: io_connect_t = 0
@@ -222,7 +237,11 @@ final class StopKey {
 final class Typer: ObservableObject {
     enum Phase: Equatable { case idle, countdown(Int), typing, repeating, finished(String), stopped(String) }
     enum Mode: String { case text, key }
-    enum Hold: String { case window = "Click back into the KVM window", capsLock = "Turn off Caps Lock to go on" }
+    enum Hold: String {
+        case window = "Click back into the KVM window"
+        case capsLock = "Turn off Caps Lock to go on"
+        case modifier = "Let go of Control, Option and Command"
+    }
 
     @Published var text = ""
     @Published var phase: Phase = .idle
@@ -339,12 +358,18 @@ final class Typer: ObservableObject {
         }
     }
 
-    /// Waits while another window is in front or, for text, while Caps Lock is on.
+    /// Waits while another window is in front, a modifier key is held or, for text, Caps Lock is on.
     /// Returns nil when it's safe to press the next key, otherwise why to stop.
     private func waitUntilSafe(_ target: TargetWindow, text: Bool, until end: Date = .distantFuture) -> String? {
         func problem() -> Hold? {
             if !target.isInFront { return .window }
+            if UserInput.holdingModifier { return .modifier }
             return text && CapsLock.isOn ? .capsLock : nil
+        }
+        // Hold the next key back for a moment around a click or shortcut, until it's clear which window it leads to.
+        let noticed = Date()
+        while !cancelled && (UserInput.clicking || UserInput.holdingModifier) && Date().timeIntervalSince(noticed) < 1 {
+            Thread.sleep(forTimeInterval: 0.01)
         }
         guard var current = problem() else { return cancelled ? "" : nil }
         show(current)
