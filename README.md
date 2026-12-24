@@ -50,7 +50,7 @@ Tip: click the **pin** button to keep KVM Typer above other windows while you wo
 
 1. Click the small **repeat** button (two arrows) next to the pin and choose the key. Click it again to go back to typing text.
 2. Click **Keep pressing …**, then click inside the KVM console window before the countdown ends.
-3. Restart the server. KVM Typer keeps pressing the key until you press **Esc**, click **Stop**, or the **Stop after** time runs out. (If the key you repeat is Esc itself, **F10** stops it.)
+3. Restart the server. KVM Typer keeps pressing the key until you press **Esc**, click **Stop**, or the **Stop after** time runs out. (If the key you repeat is Esc itself, **Space** stops it.)
 
 Common keys (they can differ between models, so check what the server shows on screen):
 

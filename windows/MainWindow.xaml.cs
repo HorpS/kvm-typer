@@ -253,12 +253,12 @@ public partial class MainWindow : Window
     // ---- Safety ----
 
     /// Esc, unless Esc is the very key being repeated.
-    string StopKeyName => RepeatMode && SelectedKey.Name == "Esc" ? "F10" : "Esc";
+    string StopKeyName => RepeatMode && SelectedKey.Name == "Esc" ? "Space" : "Esc";
 
     void EnableStopKey(bool on)
     {
         bool works = false;
-        if (on) works = stopKey?.Enable(StopKeyName == "Esc" ? 0x1Bu : 0x79u) == true;
+        if (on) works = stopKey?.Enable(StopKeyName == "Esc" ? 0x1Bu : 0x20u) == true;
         else stopKey?.Disable();
         CancelKeyText.Text = StopKeyText.Text = works ? StopKeyName : "";
         CancelKeyText.Visibility = StopKeyText.Visibility = works ? Visibility.Visible : Visibility.Collapsed;

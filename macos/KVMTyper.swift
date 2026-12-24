@@ -109,15 +109,16 @@ func timeText(_ seconds: Double) -> String {
 // MARK: - Safety
 
 /// The window that was in front when the countdown ended. Keys are only ever sent to this one.
-struct TargetWindow: Equatable {
+struct TargetWindow {
     let pid: pid_t, number: Int
+    /// The same window as the accessibility system sees it, which notices a switch sooner. Not every app reports it.
+    let focused: AXUIElement?
 
     /// The window in front right now; nil for KVM Typer itself, the bare desktop or a locked screen.
     static func inFront() -> TargetWindow? {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return nil }
+        guard let pid = appInFront(), pid != getpid() else { return nil }
         if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
            session["CGSSessionScreenIsLocked"] as? Bool == true { return nil }
-        let pid = app.processIdentifier
         let windows = list([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID).filter {
             $0[kCGWindowOwnerPID as String] as? pid_t == pid && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
         }
@@ -125,10 +126,36 @@ struct TargetWindow: Equatable {
         func layer(_ w: [String: Any]) -> Int { w[kCGWindowLayer as String] as? Int ?? 0 }
         guard let top = windows.first(where: { layer($0) == 0 }) ?? windows.first(where: { layer($0) > 0 }),
               let number = top[kCGWindowNumber as String] as? Int else { return nil }
-        return TargetWindow(pid: pid, number: number)
+        return TargetWindow(pid: pid, number: number, focused: element(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute))
+    }
+
+    var isInFront: Bool {
+        guard let now = Self.inFront(), now.pid == pid, now.number == number else { return false }
+        guard let focused, let other = now.focused else { return true }
+        return CFEqual(focused, other)
     }
 
     var exists: Bool { !Self.list(.optionIncludingWindow, CGWindowID(number)).isEmpty }
+
+    private static let system: AXUIElement = {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.15)   // don't wait long for an app that isn't answering
+        return system
+    }()
+
+    /// The app that gets the keyboard. NSWorkspace can lag behind a little, so it's only the second choice.
+    private static func appInFront() -> pid_t? {
+        var pid: pid_t = 0
+        if let app = element(system, kAXFocusedApplicationAttribute), AXUIElementGetPid(app, &pid) == .success { return pid }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    private static func element(_ parent: AXUIElement, _ attribute: String) -> AXUIElement? {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(parent, attribute as CFString, &value) == .success, let value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
 
     private static func list(_ options: CGWindowListOption, _ window: CGWindowID) -> [[String: Any]] {
         CGWindowListCopyWindowInfo(options, window) as? [[String: Any]] ?? []
@@ -217,7 +244,7 @@ final class Typer: ObservableObject {
     private let stopKey = StopKey()
 
     /// Esc, unless Esc is the very key being repeated.
-    var stopKeyName: String { mode == .key && repeatKey.id == "Esc" ? "F10" : "Esc" }
+    var stopKeyName: String { mode == .key && repeatKey.id == "Esc" ? "Space" : "Esc" }
 
     var busy: Bool {
         if case .countdown = phase { return true }
@@ -262,7 +289,7 @@ final class Typer: ObservableObject {
     }
 
     private func enableStopKey() {
-        stopKeyWorks = stopKey.enable(stopKeyName == "Esc" ? 53 : 109)
+        stopKeyWorks = stopKey.enable(stopKeyName == "Esc" ? 53 : 49)
     }
 
     /// Runs the countdown and then `work` in the background, for the window that is in front by then.
@@ -309,7 +336,7 @@ final class Typer: ObservableObject {
     /// Returns nil when it's safe to press the next key, otherwise why to stop.
     private func waitUntilSafe(_ target: TargetWindow, text: Bool, until end: Date = .distantFuture) -> String? {
         func problem() -> Hold? {
-            if TargetWindow.inFront() != target { return .window }
+            if !target.isInFront { return .window }
             return text && CapsLock.isOn ? .capsLock : nil
         }
         guard var current = problem() else { return cancelled ? "" : nil }
