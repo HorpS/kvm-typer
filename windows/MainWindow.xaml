@@ -356,8 +356,10 @@
         <!-- Action area -->
         <Grid Grid.Row="3">
             <StackPanel x:Name="IdlePanel">
-                <TextBlock x:Name="ResultText" Style="{StaticResource Dim}" HorizontalAlignment="Center"
+                <TextBlock x:Name="ResultText" Style="{StaticResource Dim}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
                            Margin="0,0,0,8" Visibility="Collapsed"/>
+                <TextBlock x:Name="CapsLockText" Text="⚠ Caps Lock is on. Turn it off before typing." FontSize="12" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" Margin="0,0,0,8" Visibility="Collapsed"/>
                 <Button x:Name="StartButton" Style="{StaticResource Primary}" Content="Type into KVM"
                         ToolTip="Ctrl+Enter" Click="Start_Click"/>
             </StackPanel>
@@ -378,7 +380,12 @@
                         <TextBlock Text="Click into the KVM window" FontWeight="SemiBold"/>
                         <TextBlock x:Name="CountdownHint" Text="Typing starts when the timer ends" Style="{StaticResource Dim}"/>
                     </StackPanel>
-                    <Button Grid.Column="2" Style="{StaticResource Pill}" Content="Cancel" VerticalAlignment="Center" Click="Stop_Click"/>
+                    <Button Grid.Column="2" AutomationProperties.Name="Cancel" Style="{StaticResource Pill}" VerticalAlignment="Center" Click="Stop_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Cancel" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CancelKeyText" Style="{StaticResource Dim}" Margin="7,0,0,0"/>
+                        </StackPanel>
+                    </Button>
                 </Grid>
             </Border>
 
@@ -395,10 +402,11 @@
                         </Grid>
                         <ProgressBar x:Name="TypingProgress" Height="4" Margin="0,8,0,0"/>
                     </StackPanel>
-                    <Button Grid.Column="1" AutomationProperties.Name="Stop" Style="{StaticResource Pill}" Margin="14,0,0,0" VerticalAlignment="Center" Click="Stop_Click">
+                    <Button x:Name="StopButton" Grid.Column="1" AutomationProperties.Name="Stop" Style="{StaticResource Pill}" Margin="14,0,0,0" VerticalAlignment="Center" Click="Stop_Click">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE71A;" FontSize="11" VerticalAlignment="Center" Margin="0,0,7,0"/>
                             <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="StopKeyText" Style="{StaticResource Dim}" Margin="7,0,0,0"/>
                         </StackPanel>
                     </Button>
                 </Grid>

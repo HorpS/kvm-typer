@@ -2,6 +2,8 @@
 import SwiftUI
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
+import IOKit.hidsystem
 
 // MARK: - Keyboard engine (US layout)
 
@@ -104,11 +106,90 @@ func timeText(_ seconds: Double) -> String {
     return s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s"
 }
 
+// MARK: - Safety
+
+/// The window that was in front when the countdown ended. Keys are only ever sent to this one.
+struct TargetWindow: Equatable {
+    let pid: pid_t, number: Int
+
+    /// The window in front right now; nil for KVM Typer itself, the bare desktop or a locked screen.
+    static func inFront() -> TargetWindow? {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return nil }
+        if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+           session["CGSSessionScreenIsLocked"] as? Bool == true { return nil }
+        let pid = app.processIdentifier
+        let windows = list([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID).filter {
+            $0[kCGWindowOwnerPID as String] as? pid_t == pid && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+        }
+        // The list runs from front to back. Normal windows are on layer 0; menus and tooltips are above it.
+        func layer(_ w: [String: Any]) -> Int { w[kCGWindowLayer as String] as? Int ?? 0 }
+        guard let top = windows.first(where: { layer($0) == 0 }) ?? windows.first(where: { layer($0) > 0 }),
+              let number = top[kCGWindowNumber as String] as? Int else { return nil }
+        return TargetWindow(pid: pid, number: number)
+    }
+
+    var exists: Bool { !Self.list(.optionIncludingWindow, CGWindowID(number)).isEmpty }
+
+    private static func list(_ options: CGWindowListOption, _ window: CGWindowID) -> [[String: Any]] {
+        CGWindowListCopyWindowInfo(options, window) as? [[String: Any]] ?? []
+    }
+}
+
+enum CapsLock {
+    private static let connection: io_connect_t = {
+        var c: io_connect_t = 0
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
+        IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &c)
+        IOObjectRelease(service)
+        return c
+    }()
+
+    static var isOn: Bool {
+        var on = false
+        return IOHIDGetModifierLockState(connection, Int32(kIOHIDCapsLockState), &on) == KERN_SUCCESS && on
+    }
+}
+
+/// A key that stops KVM Typer from any window. It is only taken while keys are being sent,
+/// and it is a single key on purpose: holding Ctrl or Cmd would mix into the typed text.
+final class StopKey {
+    var pressed: () -> Void = {}
+    private var hotKeys: [EventHotKeyRef] = []
+    private var handler: EventHandlerRef?
+
+    /// Returns false if another app already uses the key.
+    func enable(_ code: CGKeyCode) -> Bool {
+        disable()
+        if handler == nil {
+            var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in
+                Unmanaged<StopKey>.fromOpaque(me!).takeUnretainedValue().pressed()
+                return noErr
+            }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        }
+        // Also with Shift, which KVM Typer itself holds for a moment while typing capitals.
+        for (id, modifiers) in [(1, 0), (2, shiftKey)] {
+            var ref: EventHotKeyRef?
+            let name = EventHotKeyID(signature: 0x4B564D54, id: UInt32(id))   // "KVMT"
+            if RegisterEventHotKey(UInt32(code), UInt32(modifiers), name, GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
+                hotKeys.append(ref)
+            }
+        }
+        return !hotKeys.isEmpty
+    }
+
+    func disable() {
+        hotKeys.forEach { UnregisterEventHotKey($0) }
+        hotKeys = []
+    }
+}
+
 // MARK: - Model
 
 final class Typer: ObservableObject {
     enum Phase: Equatable { case idle, countdown(Int), typing, repeating, finished(String), stopped(String) }
     enum Mode: String { case text, key }
+    enum Hold: String { case window = "Click back into the KVM window", capsLock = "Turn off Caps Lock to go on" }
 
     @Published var text = ""
     @Published var phase: Phase = .idle
@@ -117,6 +198,9 @@ final class Typer: ObservableObject {
     @Published var secondsLeft = 0.0
     @Published var mode: Mode = .text   // not remembered: the app always opens ready for text
     @Published var trusted = AXIsProcessTrusted()
+    @Published var hold: Hold?              // why typing is paused right now
+    @Published var capsLock = CapsLock.isOn
+    @Published var stopKeyWorks = false     // the stop key is active in every window
 
     @AppStorage("keyDelay") var keyDelay: Double = 30
     @AppStorage("lineDelay") var lineDelay: Double = 300
@@ -129,8 +213,11 @@ final class Typer: ObservableObject {
     var repeatKey: RepeatKey { RepeatKey.all.first { $0.id == repeatKeyID } ?? RepeatKey.all[0] }
 
     private var cancelled = false
-    private var ownWindowInFront = true
     private var timer: Timer?
+    private let stopKey = StopKey()
+
+    /// Esc, unless Esc is the very key being repeated.
+    var stopKeyName: String { mode == .key && repeatKey.id == "Esc" ? "F10" : "Esc" }
 
     var busy: Bool {
         if case .countdown = phase { return true }
@@ -140,17 +227,13 @@ final class Typer: ObservableObject {
     init() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         trusted = AXIsProcessTrustedWithOptions(opts)
-        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            let t = AXIsProcessTrusted()
-            if self?.trusted != t { self?.trusted = t }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let t = AXIsProcessTrusted(), caps = CapsLock.isOn
+            if trusted != t { trusted = t }
+            if capsLock != caps { capsLock = caps }
         }
-        let center = NotificationCenter.default
-        center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.ownWindowInFront = true
-        }
-        center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.ownWindowInFront = false
-        }
+        stopKey.pressed = { [weak self] in self?.stop() }
     }
 
     func openSettings() {
@@ -178,10 +261,16 @@ final class Typer: ObservableObject {
         }
     }
 
-    /// Runs the countdown and then `work` in the background; `work` returns the result to show.
-    private func run(_ work: @escaping () -> Phase) {
+    private func enableStopKey() {
+        stopKeyWorks = stopKey.enable(stopKeyName == "Esc" ? 53 : 109)
+    }
+
+    /// Runs the countdown and then `work` in the background, for the window that is in front by then.
+    /// `work` returns the result to show.
+    private func run(_ work: @escaping (TargetWindow) -> Phase) {
         let cd = Int(countdown)
         cancelled = false
+        enableStopKey()
         phase = .countdown(cd)
         // Keeps macOS from slowing the app down while another window is in front.
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Typing into the console")
@@ -192,9 +281,15 @@ final class Typer: ObservableObject {
                 DispatchQueue.main.async { self.phase = .countdown(i) }
                 pause(1)
             }
-            let result = cancelled ? .stopped("") : work()
+            let result: Phase
+            if cancelled { result = .stopped("Stopped") }
+            else if let target = TargetWindow.inFront() { result = work(target) }
+            else { result = .stopped("Not started: click into the KVM window during the countdown") }
             DispatchQueue.main.async {
                 ProcessInfo.processInfo.endActivity(activity)
+                self.stopKey.disable()
+                self.stopKeyWorks = false
+                self.hold = nil
                 self.phase = result
             }
         }
@@ -210,6 +305,40 @@ final class Typer: ObservableObject {
         }
     }
 
+    /// Waits while another window is in front or, for text, while Caps Lock is on.
+    /// Returns nil when it's safe to press the next key, otherwise why to stop.
+    private func waitUntilSafe(_ target: TargetWindow, text: Bool, until end: Date = .distantFuture) -> String? {
+        func problem() -> Hold? {
+            if TargetWindow.inFront() != target { return .window }
+            return text && CapsLock.isOn ? .capsLock : nil
+        }
+        guard var current = problem() else { return cancelled ? "" : nil }
+        show(current)
+        var safeSince: Date?
+        while !cancelled && Date() < end {
+            if !target.exists { return ": the KVM window was closed" }
+            if let now = problem() {
+                safeSince = nil
+                if now != current { current = now; show(now) }
+            } else if safeSince == nil {
+                safeSince = Date()
+            } else if Date().timeIntervalSince(safeSince!) > 0.7 {   // the window has settled in front again
+                show(nil)
+                return nil
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return ""
+    }
+
+    /// Shows or hides the pause. Esc belongs to the other window while typing is paused.
+    private func show(_ newHold: Hold?) {
+        DispatchQueue.main.async { [self] in
+            hold = newHold
+            if newHold == nil { enableStopKey() } else { stopKey.disable(); stopKeyWorks = false }
+        }
+    }
+
     private func startTyping() {
         let chars = prepared
         guard !chars.isEmpty else { return }
@@ -219,12 +348,15 @@ final class Typer: ObservableObject {
         progress = 0
         secondsLeft = estimate
 
-        run { [self] in
+        run { [self] target in
             DispatchQueue.main.async { self.phase = .typing }
-            let started = Date()
-            var expected = 0.0, typed = 0
+            var started = Date()
+            var expected = 0.0, typed = 0, reason = ""
             for (i, c) in chars.enumerated() {
-                if cancelled { break }
+                let checked = Date()
+                if let stop = waitUntilSafe(target, text: true) { reason = stop; break }
+                let waited = Date().timeIntervalSince(checked)
+                if waited > 0.5 { started += waited }   // a pause doesn't count for the time left
                 Keys.type(c)
                 typed = i + 1
                 pause((c == "\n" ? ld : kd) / 1000)
@@ -237,7 +369,7 @@ final class Typer: ObservableObject {
                     DispatchQueue.main.async { self.progress = i + 1; self.secondsLeft = left }
                 }
             }
-            return typed < chars.count ? .stopped("after \(typed) of \(chars.count) characters")
+            return typed < chars.count ? .stopped("Stopped after \(typed) of \(chars.count) characters\(reason)")
                                        : .finished("Done, \(typed) characters typed")
         }
     }
@@ -247,20 +379,20 @@ final class Typer: ObservableObject {
         progress = 0
         secondsLeft = limit
 
-        run { [self] in
+        run { [self] target in
             DispatchQueue.main.async { self.phase = .repeating }
             let end = Date().addingTimeInterval(limit)
-            var presses = 0
-            while !cancelled && Date() < end {
-                // Never press keys into KVM Typer itself: Space or Enter would click its own buttons.
-                let skip = DispatchQueue.main.sync { self.ownWindowInFront }
-                if !skip { Keys.press(key.code); presses += 1 }
+            var presses = 0, reason = ""
+            while Date() < end {
+                if let stop = waitUntilSafe(target, text: false, until: end) { reason = stop; break }
+                Keys.press(key.code)
+                presses += 1
                 let n = presses
                 DispatchQueue.main.async { self.progress = n; self.secondsLeft = max(0, end.timeIntervalSinceNow) }
                 pause(every)
             }
             let times = presses == 1 ? "once" : "\(presses) times"
-            return Date() < end ? .stopped("after pressing \(key.id) \(times)") : .finished("Done, pressed \(key.id) \(times)")
+            return Date() < end ? .stopped("Stopped after pressing \(key.id) \(times)\(reason)") : .finished("Done, pressed \(key.id) \(times)")
         }
     }
 }
@@ -320,6 +452,7 @@ struct ContentView: View {
     var unsupported: [Character] { Keys.unsupported(in: Keys.normalize(typer.text)) }
 
     var status: (String, Color) {
+        if typer.hold != nil { return ("Paused", .primary) }
         switch typer.phase {
         case .countdown: return ("Starting", .primary)
         case .typing: return ("Typing", .primary)
@@ -537,6 +670,20 @@ struct ContentView: View {
         }
     }
 
+    /// Esc also works here, for when KVM Typer itself is in front.
+    func stopButton(_ title: String) -> some View {
+        Button { typer.stop() } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                if typer.stopKeyWorks { Text(typer.stopKeyName).foregroundStyle(.secondary) }
+            }
+        }
+        .buttonStyle(.glass)
+        .keyboardShortcut(.cancelAction)
+        .help(typer.stopKeyWorks ? "Or press \(typer.stopKeyName) in any window" : "")
+        .fixedSize()
+    }
+
     @ViewBuilder var actionArea: some View {
         switch typer.phase {
         case .countdown(let n):
@@ -553,11 +700,13 @@ struct ContentView: View {
                 .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Click into the KVM window").font(.callout.weight(.semibold))
-                    Text(typer.mode == .text ? "Typing starts when the timer ends" : "\(typer.repeatKey.id) is pressed when the timer ends").font(.caption).foregroundStyle(.secondary)
+                    Text(typer.mode == .text && typer.capsLock ? "Caps Lock is on, please turn it off"
+                         : typer.mode == .text ? "Typing starts when the timer ends"
+                         : "\(typer.repeatKey.id) is pressed when the timer ends").font(.caption).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
-                Button("Cancel") { typer.stop() }.buttonStyle(.glass)
+                stopButton("Cancel")
             }
             .padding(12)
             .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -567,14 +716,13 @@ struct ContentView: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Typing…").font(.callout.weight(.semibold))
+                        Text(typer.hold == nil ? "Typing…" : "Paused").font(.callout.weight(.semibold))
                         Spacer()
-                        Text("\(typer.progress) / \(typer.total) · \(timeText(typer.secondsLeft)) left").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        Text(typer.hold?.rawValue ?? "\(typer.progress) / \(typer.total) · \(timeText(typer.secondsLeft)) left").font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
                     ProgressView(value: Double(typer.progress), total: Double(max(typer.total, 1))).tint(.primary)
                 }
-                Button { typer.stop() } label: { Label("Stop", systemImage: "stop.fill") }
-                    .buttonStyle(.glass)
+                stopButton("Stop")
             }
             .padding(12)
             .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -584,14 +732,13 @@ struct ContentView: View {
             HStack(spacing: 14) {
                 ProgressView().controlSize(.small)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Pressing \(typer.repeatKey.id)").font(.callout.weight(.semibold))
-                    Text("\(typer.progress) times · stops in \(timeText(typer.secondsLeft))")
+                    Text(typer.hold == nil ? "Pressing \(typer.repeatKey.id)" : "Paused").font(.callout.weight(.semibold))
+                    Text(typer.hold?.rawValue ?? "\(typer.progress) times · stops in \(timeText(typer.secondsLeft))")
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
-                Button { typer.stop() } label: { Label("Stop", systemImage: "stop.fill") }
-                    .buttonStyle(.glass)
+                stopButton("Stop")
             }
             .padding(12)
             .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -603,8 +750,12 @@ struct ContentView: View {
                     Label(message, systemImage: "checkmark")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 } else if case .stopped(let message) = typer.phase {
-                    Label(message.isEmpty ? "Stopped" : "Stopped \(message)", systemImage: "stop.circle")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Label(message, systemImage: "stop.circle")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if typer.capsLock && typer.mode == .text {
+                    Label("Caps Lock is on. Turn it off before typing.", systemImage: "capslock")
+                        .font(.caption.weight(.medium)).lineLimit(1)
                 }
                 Button { editorFocused = false; typer.start() } label: {
                     Text(typer.mode == .text ? "Type into KVM" : "Keep pressing \(typer.repeatKey.id)")

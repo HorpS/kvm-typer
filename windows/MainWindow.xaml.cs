@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Shell;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace KVMTyper;
@@ -11,6 +13,7 @@ public partial class MainWindow : Window
 {
     readonly Settings settings = Settings.Load();
     CancellationTokenSource? cts;
+    StopKey? stopKey;
     bool ready;
 
     public MainWindow()
@@ -35,7 +38,11 @@ public partial class MainWindow : Window
         Closing += (_, _) => { cts?.Cancel(); SaveSettings(); };
 
         // See-through window on Windows 11; follow light/dark changes while running.
-        SourceInitialized += (_, _) => Backdrop.Apply(this);
+        SourceInitialized += (_, _) =>
+        {
+            Backdrop.Apply(this);
+            stopKey = new StopKey(new WindowInteropHelper(this).Handle, () => cts?.Cancel());
+        };
         UserPreferenceChangedEventHandler onTheme = (_, e) =>
         {
             if (e.Category == UserPreferenceCategory.General) Dispatcher.BeginInvoke(() => Backdrop.Apply(this));
@@ -48,6 +55,10 @@ public partial class MainWindow : Window
         if (!Backdrop.Supported) WindowChrome.SetWindowChrome(this, null);
         UpdateMargin();
         StateChanged += (_, _) => UpdateMargin();
+
+        var capsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        capsTimer.Tick += (_, _) => UpdateCapsLock();
+        capsTimer.Start();
     }
 
     void UpdateMargin()
@@ -149,7 +160,7 @@ public partial class MainWindow : Window
         var key = SelectedKey;
         KeyHint.Text = key.Hint.Length > 0 ? $"{key.Name}: {key.Hint}" : " ";
         StartButton.Content = RepeatMode ? $"Keep pressing {key.Name}" : "Type into KVM";
-        CountdownHint.Text = RepeatMode ? $"{key.Name} is pressed when the timer ends" : "Typing starts when the timer ends";
+        UpdateCapsLock();
         UpdateSliderLabels();
     }
 
@@ -239,6 +250,78 @@ public partial class MainWindow : Window
         settings.Save();
     }
 
+    // ---- Safety ----
+
+    /// Esc, unless Esc is the very key being repeated.
+    string StopKeyName => RepeatMode && SelectedKey.Name == "Esc" ? "F10" : "Esc";
+
+    void EnableStopKey(bool on)
+    {
+        bool works = false;
+        if (on) works = stopKey?.Enable(StopKeyName == "Esc" ? 0x1Bu : 0x79u) == true;
+        else stopKey?.Disable();
+        CancelKeyText.Text = StopKeyText.Text = works ? StopKeyName : "";
+        CancelKeyText.Visibility = StopKeyText.Visibility = works ? Visibility.Visible : Visibility.Collapsed;
+        StopButton.ToolTip = works ? $"Or press {StopKeyName} in any window" : null;
+    }
+
+    void UpdateCapsLock()
+    {
+        bool warn = !RepeatMode && CapsLock.IsOn;
+        CapsLockText.Visibility = warn ? Visibility.Visible : Visibility.Collapsed;
+        CountdownHint.Text = warn ? "Caps Lock is on, please turn it off"
+            : RepeatMode ? $"{SelectedKey.Name} is pressed when the timer ends"
+            : "Typing starts when the timer ends";
+    }
+
+    const string OtherWindow = "Click back into the KVM window", CapsLockOn = "Turn off Caps Lock to go on";
+
+    /// Waits while another window is in front or, for text, while Caps Lock is on (or until `expired`).
+    /// Returns null when it's safe to press the next key, otherwise why to stop. Runs in the background.
+    string? WaitUntilSafe(IntPtr target, bool text, CancellationToken token, Func<bool>? expired = null)
+    {
+        string? Problem() =>
+            TargetWindow.InFront() != target ? OtherWindow : text && CapsLock.IsOn ? CapsLockOn : null;
+
+        if (token.IsCancellationRequested) return "";
+        string? current = Problem();
+        if (current == null) return null;
+        ShowPause(current);
+        Stopwatch? safe = null;
+        while (!token.IsCancellationRequested && expired?.Invoke() != true)
+        {
+            if (!TargetWindow.Exists(target)) return ": the KVM window was closed";
+            string? now = Problem();
+            if (now != null)
+            {
+                safe = null;
+                if (now != current) { current = now; ShowPause(now); }
+            }
+            else if (safe == null) safe = Stopwatch.StartNew();
+            else if (safe.ElapsedMilliseconds > 700) // the window has settled in front again
+            {
+                ShowPause(null);
+                return null;
+            }
+            token.WaitHandle.WaitOne(50);
+        }
+        return "";
+    }
+
+    string runningTitle = "";
+    bool paused;
+
+    /// Shows or hides the pause. Esc belongs to the other window while typing is paused.
+    void ShowPause(string? reason) => Dispatcher.Invoke(() =>
+    {
+        paused = reason != null;
+        TypingTitle.Text = paused ? "Paused" : runningTitle;
+        StatusText.Text = paused ? "Paused" : RepeatMode ? "Pressing" : "Typing";
+        if (paused) ProgressText.Text = reason;
+        TypingProgress.IsIndeterminate = !paused && RepeatMode;
+        EnableStopKey(!paused);
+    });
+
     // ---- Typing ----
 
     void Start_Click(object sender, RoutedEventArgs e) => Start();
@@ -275,6 +358,8 @@ public partial class MainWindow : Window
         var token = cts.Token;
         ResultText.Visibility = Visibility.Collapsed;
         string result = "Stopped";
+        UpdateCapsLock();
+        EnableStopKey(true);
 
         try
         {
@@ -284,13 +369,17 @@ public partial class MainWindow : Window
                 CountdownNumber.Text = i.ToString();
                 await Task.Delay(1000, token);
             }
-            result = repeat ? await RepeatAsync(SelectedKey, token) : await TypeAsync(chars, token);
+            var target = TargetWindow.InFront();
+            result = target == IntPtr.Zero ? "Not started: click into the KVM window during the countdown"
+                : repeat ? await RepeatAsync(SelectedKey, target, token) : await TypeAsync(chars, target, token);
         }
         catch (OperationCanceledException) { /* cancelled during the countdown */ }
         finally
         {
             cts.Dispose();
             cts = null;
+            paused = false;
+            EnableStopKey(false);
             SetPhase(Phase.Idle);
         }
 
@@ -298,29 +387,31 @@ public partial class MainWindow : Window
         ResultText.Visibility = Visibility.Visible;
     }
 
-    async Task<string> TypeAsync(char[] chars, CancellationToken token)
+    async Task<string> TypeAsync(char[] chars, IntPtr target, CancellationToken token)
     {
         int keyDelay = (int)KeyDelaySlider.Value, lineDelay = (int)LineDelaySlider.Value;
         double estimate = chars.Sum(c => KeySender.Cost(c, keyDelay, lineDelay));
 
-        TypingTitle.Text = "Typing…";
+        TypingTitle.Text = runningTitle = "Typing…";
         TypingProgress.IsIndeterminate = false;
         TypingProgress.Maximum = chars.Length;
         IProgress<(int Typed, double LeftMs)> report = new Progress<(int Typed, double LeftMs)>(p =>
         {
             TypingProgress.Value = p.Typed;
-            ProgressText.Text = $"{p.Typed} / {chars.Length} · {TimeText(p.LeftMs / 1000)} left";
+            if (!paused) ProgressText.Text = $"{p.Typed} / {chars.Length} · {TimeText(p.LeftMs / 1000)} left";
         });
         report.Report((0, estimate));
         SetPhase(Phase.Typing);
 
-        int typed = await Task.Run(() =>
+        var (typed, reason) = await Task.Run(() =>
         {
             var clock = Stopwatch.StartNew();
             double expected = 0;
             for (int i = 0; i < chars.Length; i++)
             {
-                if (token.IsCancellationRequested) return i;
+                if (TargetWindow.InFront() != target || CapsLock.IsOn) clock.Stop(); // a pause doesn't count for the time left
+                if (WaitUntilSafe(target, true, token) is string stop) return (i, stop);
+                clock.Start();
                 KeySender.Type(chars[i]);
                 token.WaitHandle.WaitOne(chars[i] == '\n' ? lineDelay : keyDelay); // Stop ends the wait early
                 expected += KeySender.Cost(chars[i], keyDelay, lineDelay);
@@ -331,40 +422,44 @@ public partial class MainWindow : Window
                     report.Report((i + 1, Math.Max(0, (estimate - expected) * pace)));
                 }
             }
-            return chars.Length;
+            return (chars.Length, "");
         });
         return typed < chars.Length
-            ? $"Stopped after {typed} of {chars.Length} characters"
+            ? $"Stopped after {typed} of {chars.Length} characters{reason}"
             : $"✓ Done, {typed} characters typed";
     }
 
-    async Task<string> RepeatAsync(RepeatKey key, CancellationToken token)
+    async Task<string> RepeatAsync(RepeatKey key, IntPtr target, CancellationToken token)
     {
         int every = (int)RepeatEverySlider.Value;
         var limit = TimeSpan.FromMinutes(RepeatMinutesSlider.Value);
 
-        TypingTitle.Text = $"Pressing {key.Name}";
+        TypingTitle.Text = runningTitle = $"Pressing {key.Name}";
         TypingProgress.IsIndeterminate = true;
         IProgress<(int Presses, double Left)> report = new Progress<(int Presses, double Left)>(p =>
-            ProgressText.Text = $"{p.Presses} times · stops in {TimeText(p.Left)}");
+        {
+            if (!paused) ProgressText.Text = $"{p.Presses} times · stops in {TimeText(p.Left)}";
+        });
         report.Report((0, limit.TotalSeconds));
         SetPhase(Phase.Typing);
 
-        var (presses, finished) = await Task.Run(() =>
+        var (presses, finished, reason) = await Task.Run(() =>
         {
             var clock = Stopwatch.StartNew();
             int n = 0;
-            while (!token.IsCancellationRequested && clock.Elapsed < limit)
+            while (clock.Elapsed < limit)
             {
-                // Never press keys into KVM Typer itself: Space or Enter would click its own buttons.
-                if (!Dispatcher.Invoke(() => IsActive)) { KeySender.Press(key); n++; }
+                if (WaitUntilSafe(target, false, token, () => clock.Elapsed >= limit) is string stop)
+                    return (n, clock.Elapsed >= limit, stop);
+                KeySender.Press(key);
+                n++;
                 report.Report((n, Math.Max(0, (limit - clock.Elapsed).TotalSeconds)));
                 token.WaitHandle.WaitOne(every);
             }
-            return (n, !token.IsCancellationRequested);
+            return (n, true, "");
         });
         TypingProgress.IsIndeterminate = false;
         string times = presses == 1 ? "once" : $"{presses} times";
-        return finished ? $"✓ Done, pressed {key.Name} {times}" : $"Stopped after pressing {key.Name} {times}";
+        return finished ? $"✓ Done, pressed {key.Name} {times}" : $"Stopped after pressing {key.Name} {times}{reason}";
     }
 }
