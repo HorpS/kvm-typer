@@ -4,7 +4,7 @@ enum LineCheck {
     enum Result: Equatable { case same, different, notFound }
 
     /// Text recognition mixes these up, so they count as the same. Everything else is left out:
-    /// spaces and most symbols are too small to be read reliably.
+    /// spaces and symbols other than / are too small to be read reliably.
     static func key(_ c: Character) -> Character? {
         switch c {
         case "0", "o", "O", "ø", "Ø", "Q", "D": return "o"
@@ -15,7 +15,7 @@ enum LineCheck {
                 let latin = Array("ABEKMHOPCTXaceopxyksjh"), n = "АВЕКМНОРСТХасеорхукѕјһ".distance(from: "АВЕКМНОРСТХасеорхукѕјһ".startIndex, to: i)
                 return key(latin[n])
             }
-            guard c.isLetter || c.isNumber else { return nil }
+            guard c.isLetter || c.isNumber || c == "/" else { return nil }
             return c.lowercased().first
         }
     }

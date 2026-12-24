@@ -1125,7 +1125,7 @@ struct ContentView: View {
                         if typer.mode == .text {
                             SwitchRow(title: "Press Enter after the last line", isOn: $typer.finalEnter)
                             SwitchRow(title: "Check each line before pressing Enter", isOn: $typer.checkLines)
-                                .help("Compares it with the screen and stops if letters or digits are missing")
+                                .help("Compares it with the screen and stops if letters, digits or slashes are missing")
                             SwitchRow(title: "Wait after each line to check the result", isOn: $typer.lineByLine)
                         }
                     }

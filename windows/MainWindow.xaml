@@ -368,7 +368,7 @@
                               Content="Press Enter after the last line" Click="FinalEnter_Click"/>
                     <CheckBox x:Name="CheckLinesBox" Grid.Row="4" Grid.ColumnSpan="3" Margin="0,10,0,2" FontSize="13"
                               Style="{StaticResource ToggleSwitch}" Click="CheckLines_Click"
-                              ToolTip="Compares it with the screen and stops if letters or digits are missing"
+                              ToolTip="Compares it with the screen and stops if letters, digits or slashes are missing"
                               Content="Check each line before pressing Enter"/>
                     <CheckBox x:Name="LineByLineBox" Grid.Row="5" Grid.ColumnSpan="3" Margin="0,10,0,2" FontSize="13"
                               Style="{StaticResource ToggleSwitch}"

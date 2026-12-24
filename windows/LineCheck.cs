@@ -8,7 +8,7 @@ static class LineCheck
     const string Cyrillic = "АВЕКМНОРСТХасеорхукѕјһ", Latin = "ABEKMHOPCTXaceopxyksjh"; // look just the same
 
     /// Text recognition mixes these up, so they count as the same. Everything else is left out ('\0'):
-    /// spaces and most symbols are too small to be read reliably.
+    /// spaces and symbols other than / are too small to be read reliably.
     static char Key(char c)
     {
         int i = Cyrillic.IndexOf(c);
@@ -17,7 +17,7 @@ static class LineCheck
         {
             '0' or 'o' or 'O' or 'ø' or 'Ø' or 'Q' or 'D' => 'o',
             '1' or 'l' or 'I' or 'i' or 'і' or '|' or '!' => '1',
-            _ => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '\0',
+            _ => char.IsLetterOrDigit(c) || c == '/' ? char.ToLowerInvariant(c) : '\0',
         };
     }
 
