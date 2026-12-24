@@ -1,11 +1,11 @@
 ## What's new
 
-- **Continue where it stopped:** after a stop, go on from the same spot, retype the interrupted line, or start over.
-- **Special keys in your text:** write `{F2}`, `{DOWN 3}`, `{CTRL+C}` or `{WAIT 5}` to get through installers and BIOS menus.
-- **Snippets:** save commands you use often, with blanks like `{IP}` that KVM Typer asks for.
-- **One line at a time:** waits after each command so you can check the result.
-- **Hide text:** shows dots instead of a password while you share your screen.
-- **Fixed:** "Press Enter after the last line" now also works when the pasted text doesn't end with a line break. **If you relied on the last command not being run, turn this setting off.**
+- **Check for lost keys:** KVM Typer can compare each line with the screen and stop before pressing Enter if something is missing.
+- **Copy text out of the console:** drag a box around an error message or IP address and get it as text.
+- **Type the clipboard from anywhere:** copy a command, click into the console and press Ctrl+Alt+V (Mac: ⌃⌥⌘V).
+- **Servers with another keyboard:** German, French, Spanish and ten more, under ⋯ → Server keyboard.
+
+The first two need permission to see the screen on a Mac. Everything is recognized on your own computer.
 
 ## Download
 

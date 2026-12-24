@@ -76,6 +76,32 @@ Changing the text clears this.
 
 Turn on **Wait after each line** in Settings. After every command KVM Typer waits, so you can check the result. Press **Ctrl+Enter** (Mac: **⌘ Return**) in the console window for the next line, or click **Next line**.
 
+### Check for lost keys
+
+Slow consoles sometimes drop a key. Turn on **Check each line before pressing Enter** in Settings, and KVM Typer compares every line with what the console shows. If letters, digits or slashes are missing, it stops *before* pressing Enter, so a damaged command never runs. Look at the line, then press **Ctrl+Enter** (Mac: **⌘ Return**) to go on, or **Esc** to stop and fix it.
+
+- It reads the screen the way a person would, so now and then it stops at a line that is fine. Other symbols, like `-` or `|`, and upper or lower case aren't checked.
+- At a password prompt it says **Can't see line …**, because consoles don't show passwords.
+- Very short lines, and lines with Tab or special keys, aren't checked.
+
+### Copy text out of the console
+
+Choose **⋯ → Copy text from the console**, then drag a box around the text. KVM Typer reads it and shows it to you, so you can correct it before copying. `0` and `O`, or `1` and `l`, are easy to mix up, so compare serial numbers and keys with the screen.
+
+### Type the clipboard from anywhere
+
+Turn on **⋯ → Type the clipboard with Ctrl+Alt+V** (Mac: **⌃⌥⌘V**). Then copy a command, click into the console and press the shortcut. KVM Typer only has to be open, and there is no countdown.
+
+It doesn't press Enter at the end, so you can look at the command and press Enter yourself. If you copied several lines, the ones before the last do run.
+
+### Servers with another keyboard
+
+KVM Typer has to know which keyboard the *server* is set to, or symbols like `/`, `-` and `|` come out wrong. Choose it under **⋯ → Server keyboard**: English (US or UK), Belgian, Danish, French, German, Italian, Norwegian, Portuguese, Spanish, Swedish, Finnish or Swiss German.
+
+- BIOS screens and boot menus almost always use English (US), whatever the server is set to later.
+- For Linux servers without accent keys, choose **German (no dead keys)**.
+- Some console viewers translate the keyboard themselves. If the symbols are still wrong, set your own computer and the viewer to English (US) and try again.
+
 ### Special keys
 
 Write a key in capitals inside braces, and KVM Typer presses it instead of typing it. You can also pick one from **⋯ → Insert key**.
@@ -117,14 +143,17 @@ If your console runs in a browser, stay on its tab: KVM Typer can tell windows a
 - **After Enter**: pause after each line. Raise it if commands need time to finish before the next one.
 - **Countdown**: how many seconds you have to click into the console.
 - **Press Enter after the last line**: turn off to type the last command without running it, so you can check it first.
+- **Check each line before pressing Enter**: see [Check for lost keys](#check-for-lost-keys).
 - **Wait after each line**: see [One line at a time](#one-line-at-a-time).
 - **Press every** and **Stop after** (Repeat a key): how often the key is pressed, and when it stops by itself.
 
 ### If something goes wrong
 
 - **It says "Paused":** click back into the console window, or turn off Caps Lock, depending on what the message says.
-- **Wrong symbols** (like `|`, `"`, `@` or `\`): switch your computer's keyboard layout to English (US) before typing. The server's layout should be US too.
-- **Some characters are skipped:** only English letters, digits and standard symbols can be typed. The app shows which characters it will skip.
+- **Wrong symbols** (like `|`, `"`, `@` or `\`): choose the server's keyboard under **⋯ → Server keyboard**. If that doesn't help, switch your own computer to English (US) before typing.
+- **Some characters are skipped:** the chosen keyboard has no key for them. The app shows which characters it will skip.
+- **Screen Recording access needed (Mac):** checking lines and copying text need to see the console. Turn on KVM Typer in **System Settings → Privacy & Security → Screen & System Audio Recording**, then quit and reopen the app. macOS may ask you to confirm this again from time to time.
+- **Windows has no text recognition for your language:** add English under **Settings → Time & language → Language & region**.
 - **Nothing is typed (Windows):** if the KVM viewer runs as administrator, right-click KVM Typer and choose **Run as administrator**.
 - **Nothing is typed (Mac):** check the Accessibility switch for KVM Typer in System Settings, then quit and reopen the app.
 
@@ -132,7 +161,9 @@ If your console runs in a browser, stay on its tab: KVM Typer can tell windows a
 
 ## Privacy
 
-KVM Typer works fully offline and never sends anything anywhere. It doesn't save the text you paste, only its settings and the snippets you choose to save. It reads the clipboard only when you click **Paste**, and presses keys only after you start it.
+KVM Typer works fully offline and never sends anything anywhere. It doesn't save the text you paste, only its settings and the snippets you choose to save. It reads the clipboard only when you click **Paste** or press the shortcut, and presses keys only after you start it.
+
+It looks at the screen only when you copy text from the console or have line checking turned on. The text is recognized on your own computer, and the pictures aren't kept.
 
 ## For developers
 
