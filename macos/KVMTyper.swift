@@ -43,9 +43,11 @@ enum Keys {
         return out
     }
 
-    private static func post(_ key: CGKeyCode, down: Bool, shift: Bool) {
+    private static func post(_ key: CGKeyCode, down: Bool, shift: Bool) { post(key, down: down, flags: shift ? .maskShift : []) }
+
+    private static func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
         guard let ev = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else { return }
-        ev.flags = shift ? .maskShift : []
+        ev.flags = flags
         ev.post(tap: .cghidEventTap)
     }
 
@@ -64,16 +66,15 @@ enum Keys {
     }
 
     /// Presses one key by its code, held long enough for a booting server to notice.
-    static func press(_ key: CGKeyCode) {
-        post(key, down: true, shift: false); usleep(50_000)
-        post(key, down: false, shift: false)
+    static func press(_ key: CGKeyCode, with modifiers: [Modifier] = []) {
+        var flags: CGEventFlags = []
+        for m in modifiers { flags.insert(m.flag); post(m.code, down: true, flags: flags); usleep(10_000) }
+        post(key, down: true, flags: flags); usleep(50_000)
+        post(key, down: false, flags: flags)
+        for m in modifiers.reversed() { usleep(10_000); flags.remove(m.flag); post(m.code, down: false, flags: flags) }
     }
 
-    /// Roughly how long typing takes, in seconds.
-    static func duration(of chars: [Character], keyDelay: Double, lineDelay: Double) -> Double {
-        chars.reduce(0) { $0 + cost(of: $1, keyDelay: keyDelay, lineDelay: lineDelay) }
-    }
-
+    /// Roughly how long typing one character takes, in seconds.
     static func cost(of c: Character, keyDelay: Double, lineDelay: Double) -> Double {
         ((map[c]?.1 == true ? 20 : 10) + (c == "\n" ? lineDelay : keyDelay)) / 1000
     }
@@ -139,6 +140,14 @@ struct TargetWindow {
         guard let now = Self.inFront(), now.pid == pid, now.number == number else { return false }
         guard let focused, let other = now.focused else { return true }
         return CFEqual(focused, other)
+    }
+
+    /// Brings the window back to the front.
+    func activate() {
+        if let focused { AXUIElementPerformAction(focused, kAXRaiseAction as CFString) }
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+        NSApp.yieldActivation(to: app)
+        app.activate()
     }
 
     var exists: Bool { !Self.list(.optionIncludingWindow, CGWindowID(number)).isEmpty }
@@ -207,37 +216,45 @@ enum CapsLock {
     }
 }
 
-/// A key that stops KVM Typer from any window. It is only taken while keys are being sent,
-/// and it is a single key on purpose: holding Ctrl or Cmd would mix into the typed text.
-final class StopKey {
-    var pressed: () -> Void = {}
-    private var hotKeys: [EventHotKeyRef] = []
+/// A key that KVM Typer reacts to in any window. It is only taken while it's needed.
+final class HotKey {
+    private let id: UInt32, pressed: () -> Void
+    private var registered: [EventHotKeyRef] = []
     private var handler: EventHandlerRef?
 
-    /// Returns false if another app already uses the key.
-    func enable(_ code: CGKeyCode) -> Bool {
+    init(id: UInt32, pressed: @escaping () -> Void) {
+        self.id = id
+        self.pressed = pressed
+    }
+
+    /// `modifiers` lists each combination to react to. Returns false if another app already uses the key.
+    func enable(_ code: Int, modifiers: [Int]) -> Bool {
         disable()
         if handler == nil {
             var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in
-                Unmanaged<StopKey>.fromOpaque(me!).takeUnretainedValue().pressed()
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, me in
+                let key = Unmanaged<HotKey>.fromOpaque(me!).takeUnretainedValue()
+                var name = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                  MemoryLayout<EventHotKeyID>.size, nil, &name)
+                guard name.id == key.id else { return OSStatus(eventNotHandledErr) }
+                key.pressed()
                 return noErr
             }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
         }
-        // Also with Shift, which KVM Typer itself holds for a moment while typing capitals.
-        for (id, modifiers) in [(1, 0), (2, shiftKey)] {
+        for modifier in modifiers {
             var ref: EventHotKeyRef?
-            let name = EventHotKeyID(signature: 0x4B564D54, id: UInt32(id))   // "KVMT"
-            if RegisterEventHotKey(UInt32(code), UInt32(modifiers), name, GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
-                hotKeys.append(ref)
+            let name = EventHotKeyID(signature: 0x4B564D54, id: id)   // "KVMT"
+            if RegisterEventHotKey(UInt32(code), UInt32(modifier), name, GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
+                registered.append(ref)
             }
         }
-        return !hotKeys.isEmpty
+        return !registered.isEmpty
     }
 
     func disable() {
-        hotKeys.forEach { UnregisterEventHotKey($0) }
-        hotKeys = []
+        registered.forEach { UnregisterEventHotKey($0) }
+        registered = []
     }
 }
 
@@ -252,7 +269,8 @@ final class Typer: ObservableObject {
         case modifier = "Let go of Control, Option and Command"
     }
 
-    @Published var text = ""
+    @Published var text = "" { didSet { if text != oldValue { unfinished = nil } } }
+    @Published var hidden = false           // show dots instead of the text
     @Published var phase: Phase = .idle
     @Published var progress = 0
     @Published var total = 0
@@ -262,11 +280,25 @@ final class Typer: ObservableObject {
     @Published var hold: Hold?              // why typing is paused right now
     @Published var capsLock = CapsLock.isOn
     @Published var stopKeyWorks = false     // the stop key is active in every window
+    @Published var lineDone: Int?           // waiting for the user after this line
+    @Published var nextKeyWorks = false
+    @Published var waiting = false          // during {WAIT 5}
+    @Published var unfinished: Unfinished?
+
+    /// What was left when typing stopped, so it can go on from there.
+    struct Unfinished {
+        let steps: [Step], next: Int
+        var line: Int { steps[next].line }
+        /// Where the interrupted line starts.
+        var lineStart: Int { steps.firstIndex { $0.line == line }! }
+    }
 
     @AppStorage("keyDelay") var keyDelay: Double = 30
     @AppStorage("lineDelay") var lineDelay: Double = 300
     @AppStorage("countdown") var countdown: Double = 5
-    @AppStorage("finalEnter") var finalEnter = true
+    @AppStorage("finalEnter") var finalEnter = true { didSet { unfinished = nil } }
+    @AppStorage("lineByLine") var lineByLine = false
+    @AppStorage("specialKeys") var specialKeys = true { didSet { unfinished = nil } }
     @AppStorage("repeatKey") var repeatKeyID = "Del"
     @AppStorage("repeatEvery") var repeatEvery: Double = 300
     @AppStorage("repeatMinutes") var repeatMinutes: Double = 5
@@ -275,7 +307,11 @@ final class Typer: ObservableObject {
 
     private var cancelled = false
     private var timer: Timer?
-    private let stopKey = StopKey()
+    private var nextRequested = false
+    private var target: TargetWindow?
+    /// A single key on purpose: holding Ctrl or Cmd would mix into the typed text.
+    private lazy var stopKey = HotKey(id: 1) { [weak self] in self?.stop() }
+    private lazy var nextKey = HotKey(id: 2) { [weak self] in self?.nextRequested = true }
 
     /// Esc, unless Esc is the very key being repeated.
     var stopKeyName: String { mode == .key && repeatKey.id == "Esc" ? "Space" : "Esc" }
@@ -294,7 +330,6 @@ final class Typer: ObservableObject {
             if trusted != t { trusted = t }
             if capsLock != caps { capsLock = caps }
         }
-        stopKey.pressed = { [weak self] in self?.stop() }
     }
 
     func openSettings() {
@@ -307,23 +342,34 @@ final class Typer: ObservableObject {
 
     func stop() { cancelled = true }
 
-    /// The characters that will actually be typed.
-    var prepared: [Character] {
-        var t = Keys.normalize(text)
-        if !finalEnter { while t.hasSuffix("\n") { t.removeLast() } }
-        return Array(t).filter { Keys.map[$0] != nil }
+    /// Goes on with the next line; the button brings the KVM window back to the front.
+    func next() {
+        nextRequested = true
+        target?.activate()
     }
 
-    func start() {
+    /// Everything that will actually be sent.
+    var prepared: [Step] { Step.steps(for: text, specialKeys: specialKeys, finalEnter: finalEnter) }
+
+    enum Start { case beginning, whereStopped, interruptedLine }
+
+    func start(from place: Start = .beginning) {
         guard trusted, !busy else { return }
-        switch mode {
-        case .text: startTyping()
-        case .key: startRepeating()
-        }
+        if mode == .key { return startRepeating() }
+        guard let unfinished, place != .beginning else { return startTyping(prepared, from: 0) }
+        startTyping(unfinished.steps, from: place == .whereStopped ? unfinished.next : unfinished.lineStart)
     }
 
     private func enableStopKey() {
-        stopKeyWorks = stopKey.enable(stopKeyName == "Esc" ? 53 : 49)
+        // Also with Shift, which KVM Typer itself holds for a moment while typing capitals.
+        stopKeyWorks = stopKey.enable(stopKeyName == "Esc" ? kVK_Escape : kVK_Space, modifiers: [0, shiftKey])
+    }
+
+    private func disableKeys() {
+        stopKey.disable()
+        nextKey.disable()
+        stopKeyWorks = false
+        nextKeyWorks = false
     }
 
     /// Runs the countdown and then `work` in the background, for the window that is in front by then.
@@ -345,13 +391,18 @@ final class Typer: ObservableObject {
             let result: Phase
             TargetWindow.askAccessibility = true
             if cancelled { result = .stopped("Stopped") }
-            else if let target = TargetWindow.inFront() { result = work(target) }
+            else if let target = TargetWindow.inFront() {
+                DispatchQueue.main.async { self.target = target }
+                result = work(target)
+            }
             else { result = .stopped("Not started: click into the KVM window during the countdown") }
             DispatchQueue.main.async {
                 ProcessInfo.processInfo.endActivity(activity)
-                self.stopKey.disable()
-                self.stopKeyWorks = false
+                self.disableKeys()
                 self.hold = nil
+                self.lineDone = nil
+                self.waiting = false
+                self.target = nil
                 self.phase = result
             }
         }
@@ -408,43 +459,114 @@ final class Typer: ObservableObject {
     private func show(_ newHold: Hold?) {
         DispatchQueue.main.async { [self] in
             hold = newHold
-            if newHold == nil { enableStopKey() } else { stopKey.disable(); stopKeyWorks = false }
+            if newHold == nil { enableStopKey() } else { disableKeys() }
         }
     }
 
-    private func startTyping() {
-        let chars = prepared
-        guard !chars.isEmpty else { return }
-        let kd = keyDelay, ld = lineDelay
-        let estimate = Keys.duration(of: chars, keyDelay: kd, lineDelay: ld)
-        total = chars.count
-        progress = 0
+    /// Waits after a finished line until the user goes on. The keys only work while the KVM window
+    /// is in front, so they stay free in every other window. Returns why to stop, or nil to go on.
+    private func waitForNext(_ target: TargetWindow, line: Int) -> String? {
+        nextRequested = false
+        DispatchQueue.main.async { self.lineDone = line; self.disableKeys() }
+        var keysOn = false
+        while !cancelled && !nextRequested {
+            if !target.exists { return ": the KVM window was closed" }
+            let inFront = target.isInFront
+            if inFront != keysOn {
+                keysOn = inFront
+                DispatchQueue.main.async { [self] in
+                    disableKeys()
+                    guard inFront, lineDone != nil else { return }
+                    enableStopKey()
+                    nextKeyWorks = nextKey.enable(kVK_Return, modifiers: [cmdKey])
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        DispatchQueue.main.async { self.lineDone = nil; self.disableKeys(); self.enableStopKey() }
+        return cancelled ? "" : nil
+    }
+
+    /// Sends one step. Returns false if a click came in between; then nothing was sent.
+    private func send(_ step: Step) -> Bool {
+        switch step.action {
+        case .type(let c):
+            return Keys.type(c, interrupted: { UserInput.clicking })
+        case .press(let key, let modifiers):
+            if UserInput.clicking { return false }
+            // The stop key would react to our own Esc.
+            let ownEsc = key == kVK_Escape
+            if ownEsc { DispatchQueue.main.sync { self.stopKey.disable() } }
+            Keys.press(key, with: modifiers)
+            if ownEsc {
+                usleep(80_000)
+                DispatchQueue.main.sync { self.enableStopKey() }
+            }
+        case .wait(let seconds):
+            let left = secondsLeftNow
+            DispatchQueue.main.async { self.waiting = true }
+            let end = Date().addingTimeInterval(seconds)
+            while !cancelled && Date() < end {
+                let gone = seconds - end.timeIntervalSinceNow
+                DispatchQueue.main.async { self.secondsLeft = max(0, left - gone) }
+                pause(min(0.5, max(0, end.timeIntervalSinceNow)))
+            }
+            DispatchQueue.main.async { self.waiting = false }
+        }
+        return true
+    }
+
+    private var secondsLeftNow: Double { DispatchQueue.main.sync { secondsLeft } }
+
+    private func startTyping(_ steps: [Step], from first: Int) {
+        guard first < steps.count else { return }
+        let kd = keyDelay, ld = lineDelay, lineByLine = lineByLine
+        let costs = steps.map { $0.cost(keyDelay: kd, lineDelay: ld) }
+        let estimate = costs[first...].reduce(0, +)
+        let lines = steps.last!.line
+        total = steps.count
+        progress = first
         secondsLeft = estimate
 
         run { [self] target in
             DispatchQueue.main.async { self.phase = .typing }
             var started = Date()
-            var expected = 0.0, typed = 0, reason = ""
-            typing: for (i, c) in chars.enumerated() {
+            var expected = 0.0, next = first, reason = ""
+            typing: while next < steps.count {
+                let step = steps[next]
                 let checked = Date()
-                repeat {
+                while true {
                     if let stop = waitUntilSafe(target, text: true) { reason = stop; break typing }
-                } while !Keys.type(c, interrupted: { UserInput.clicking })
-                let waited = Date().timeIntervalSince(checked)
-                if waited > 0.5 { started += waited }   // a pause doesn't count for the time left
-                typed = i + 1
-                pause((c == "\n" ? ld : kd) / 1000)
-                expected += Keys.cost(of: c, keyDelay: kd, lineDelay: ld)
-                if i % 4 == 0 || i == chars.count - 1 {
+                    let sending = Date()
+                    let paused = sending.timeIntervalSince(checked)
+                    guard send(step) else { continue }
+                    if paused > 0.5 { started += paused }   // a pause doesn't count for the time left
+                    break
+                }
+                if case .wait = step.action, cancelled { break }
+                next += 1
+                expected += costs[next - 1]
+                if case .wait = step.action {} else { pause((step.isEnter ? ld : kd) / 1000) }
+                if next % 4 == 0 || next == steps.count || step.isSpecial || step.isEnter {
                     // Correct the estimate by how fast it has really been going.
                     let elapsed = Date().timeIntervalSince(started)
                     let pace = elapsed > 1 ? elapsed / expected : 1
-                    let left = max(0, (estimate - expected) * pace)
-                    DispatchQueue.main.async { self.progress = i + 1; self.secondsLeft = left }
+                    let left = max(0, (estimate - expected) * pace), n = next
+                    DispatchQueue.main.async { self.progress = n; self.secondsLeft = left }
+                }
+                // An empty line has no result to look at.
+                if lineByLine, next < steps.count, steps[next].line != step.line, !(step.isEnter && (next < 2 || steps[next - 2].line != step.line)) {
+                    let waiting = Date()
+                    if let stop = waitForNext(target, line: step.line) { reason = stop; break }
+                    started += Date().timeIntervalSince(waiting)
                 }
             }
-            return typed < chars.count ? .stopped("Stopped after \(typed) of \(chars.count) characters\(reason)")
-                                       : .finished("Done, \(typed) characters typed")
+            let end = next
+            DispatchQueue.main.async {
+                self.unfinished = end > 0 && end < steps.count ? Unfinished(steps: steps, next: end) : nil
+            }
+            return end < steps.count ? .stopped("Stopped in line \(steps[end].line) of \(lines)\(reason)")
+                                     : .finished("Done, \(lines == 1 ? "1 line" : "\(lines) lines") typed")
         }
     }
 
@@ -516,17 +638,31 @@ struct ParamRow: View {
     }
 }
 
+struct SwitchRow: View {
+    let title: String
+    @Binding var isOn: Bool
+    var body: some View {
+        HStack {
+            Text(title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 8)
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+    }
+}
+
 struct ContentView: View {
     @StateObject var typer = Typer()
+    @StateObject var snippets = SnippetStore()
     @FocusState var editorFocused: Bool
     @AppStorage("showSettings") var showSettings = true
     @AppStorage("pinned") var pinned = false
 
-    var lines: Int { typer.text.isEmpty ? 0 : typer.text.split(separator: "\n", omittingEmptySubsequences: false).count }
+    /// A line break at the very end doesn't start another line.
+    var lines: Int { typer.text.isEmpty ? 0 : typer.text.split(separator: "\n", omittingEmptySubsequences: false).count - (typer.text.hasSuffix("\n") ? 1 : 0) }
     var unsupported: [Character] { Keys.unsupported(in: Keys.normalize(typer.text)) }
 
     var status: (String, Color) {
-        if typer.hold != nil { return ("Paused", .primary) }
+        if typer.hold != nil || typer.lineDone != nil { return ("Paused", .primary) }
         switch typer.phase {
         case .countdown: return ("Starting", .primary)
         case .typing: return ("Typing", .primary)
@@ -644,10 +780,12 @@ struct ContentView: View {
     }
 
     var countText: String {
-        let base = "\(lines) lines · \(typer.text.count) characters"
-        let chars = typer.prepared
-        guard !chars.isEmpty else { return base }
-        return base + " · about " + timeText(Keys.duration(of: chars, keyDelay: typer.keyDelay, lineDelay: typer.lineDelay))
+        let steps = typer.prepared, keys = steps.filter(\.isSpecial).count
+        var text = lines == 1 ? "1 line" : "\(lines) lines"
+        // Special keys are named, so it's clear that {F2} won't be typed as text.
+        text += keys == 0 ? " · \(typer.text.count) characters" : " · \(keys) special key\(keys == 1 ? "" : "s")"
+        guard !steps.isEmpty else { return text }
+        return text + " · about " + timeText(steps.reduce(0) { $0 + $1.cost(keyDelay: typer.keyDelay, lineDelay: typer.lineDelay) })
     }
 
     var settingsSummary: String {
@@ -660,13 +798,24 @@ struct ContentView: View {
         GlassCard {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .topLeading) {
-                    TextEditor(text: $typer.text)
-                        .font(.system(size: 13, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .focused($editorFocused)
-                        .disabled(typer.busy)
+                    if typer.hidden {
+                        ScrollView {
+                            Text(String(typer.text.map { $0.isNewline ? "\n" : "•" }))
+                                .font(.system(size: 13, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 5)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Hidden text")
+                    } else {
+                        TextEditor(text: $typer.text)
+                            .font(.system(size: 13, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .focused($editorFocused)
+                            .disabled(typer.busy)
+                    }
                     if typer.text.isEmpty {
-                        Text("Paste your commands here")
+                        Text(typer.hidden ? "Click Paste. The text stays hidden." : "Paste your commands here")
                             .font(.system(size: 13, design: .monospaced))
                             .foregroundStyle(.tertiary)
                             .padding(.leading, 5)
@@ -679,12 +828,18 @@ struct ContentView: View {
                     Text(countText)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if !unsupported.isEmpty {
-                        Label("Skips \(String(unsupported.prefix(10)))", systemImage: "exclamationmark.triangle")
+                        Label(typer.hidden ? "Skips some" : "Skips \(String(unsupported.prefix(10)))", systemImage: "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).layoutPriority(-1)
                             .help("Only English letters, digits and standard symbols can be typed.")
                     }
                     Spacer(minLength: 0)
+                    if typer.hidden {
+                        Button { typer.hidden = false } label: { Image(systemName: "eye.slash") }
+                            .help("Show the text")
+                            .accessibilityLabel("Show the text")
+                    }
+                    moreMenu
                     Button { typer.pasteFromClipboard() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
                     Button { typer.text = "" } label: { Image(systemName: "xmark") }
                         .help("Clear")
@@ -696,6 +851,77 @@ struct ContentView: View {
             }
         }
         .layoutPriority(1)
+    }
+
+    /// Snippets, special keys and hiding, out of the way until they're needed.
+    var moreMenu: some View {
+        Menu {
+            Section("Snippets") {
+                ForEach(snippets.all) { snippet in
+                    Button(snippet.name) { use(snippet) }
+                }
+                Button("Save text as snippet…") { snippets.newName = ""; snippets.naming = true }
+                    .disabled(typer.text.isEmpty || typer.hidden)
+                if !snippets.all.isEmpty {
+                    Menu("Delete snippet") {
+                        ForEach(snippets.all) { snippet in
+                            Button(snippet.name + "…") { snippets.deleting = snippet }
+                        }
+                    }
+                }
+            }
+            Section("Special keys") {
+                Menu("Insert key") {
+                    ForEach(SpecialKeys.menu, id: \.self) { group in
+                        ForEach(group, id: \.self) { key in Button(key) { insert(key) } }
+                        Divider()
+                    }
+                }
+                .disabled(typer.hidden)
+                Toggle("Press keys written like {F2}", isOn: $typer.specialKeys)
+            }
+            Section { Toggle("Hide text", isOn: $typer.hidden) }
+        } label: { Image(systemName: "ellipsis").frame(width: 14, height: 14) }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Snippets, special keys, hide text")
+        .accessibilityLabel("More")
+        .alert("Save as snippet", isPresented: $snippets.naming) {
+            TextField("Name", text: $snippets.newName)
+            Button("Save") { snippets.add(snippets.newName, typer.text) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Write a part that changes in capitals, like {IP}, and KVM Typer asks for it each time.\n\nSnippets are saved as plain text on this Mac, so don't put passwords in them.")
+        }
+        .alert("Delete \u{201C}\(snippets.deleting?.name ?? "")\u{201D}?", isPresented: Binding(get: { snippets.deleting != nil }, set: { if !$0 { snippets.deleting = nil } }), presenting: snippets.deleting) { snippet in
+            Button("Delete", role: .destructive) { snippets.delete(snippet) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("This can't be undone.") }
+        .alert("Snippets", isPresented: Binding(get: { snippets.problem != nil }, set: { if !$0 { snippets.problem = nil } })) {
+            Button("OK") {}
+        } message: { Text(snippets.problem ?? "") }
+        .sheet(item: $snippets.filling) { snippet in
+            FillBlanksView(snippet: snippet, store: snippets) { addText($0) }
+        }
+    }
+
+    func use(_ snippet: Snippet) {
+        if snippet.blanks.isEmpty { return addText(snippet.text) }
+        snippets.values = [:]
+        snippets.filling = snippet
+    }
+
+    /// Adds a snippet below what is already there.
+    func addText(_ new: String) {
+        typer.text += (typer.text.isEmpty || typer.text.hasSuffix("\n") ? "" : "\n") + new
+    }
+
+    /// Puts a special key where the cursor is.
+    func insert(_ key: String) {
+        typer.specialKeys = true
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable {
+            editor.insertText(key, replacementRange: editor.selectedRange())
+        } else { typer.text += key }
     }
 
     var settings: some View {
@@ -730,11 +956,8 @@ struct ContentView: View {
                         }
                         ParamRow(title: "Countdown", value: $typer.countdown, range: 1...15, step: 1, unit: "s")
                         if typer.mode == .text {
-                            Toggle(isOn: $typer.finalEnter) {
-                                Text("Press Enter after the last line").font(.callout).foregroundStyle(.secondary)
-                            }
-                            .toggleStyle(.switch).controlSize(.small)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            SwitchRow(title: "Press Enter after the last line", isOn: $typer.finalEnter)
+                            SwitchRow(title: "Wait after each line to check the result", isOn: $typer.lineByLine)
                         }
                     }
                     .disabled(typer.busy)
@@ -786,11 +1009,35 @@ struct ContentView: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 22))
             .transition(.opacity)
 
+        case .typing where typer.lineDone != nil:
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Line \(typer.lineDone ?? 0) done").font(.callout.weight(.semibold))
+                    Text("Check the result, then go on").font(.caption).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                stopButton("Stop")
+                Button { typer.next() } label: {
+                    HStack(spacing: 6) {
+                        Text("Next line")
+                        Text("⌘↩").opacity(0.7)
+                    }
+                }
+                .buttonStyle(.glassProminent)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help(typer.nextKeyWorks ? "Or press Command-Return in the KVM window" : "")
+                .fixedSize()
+            }
+            .padding(12)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .transition(.opacity)
+
         case .typing:
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(typer.hold == nil ? "Typing…" : "Paused").font(.callout.weight(.semibold))
+                        Text(typer.hold != nil ? "Paused" : typer.waiting ? "Waiting…" : "Typing…").font(.callout.weight(.semibold))
                         Spacer()
                         Text(typer.hold?.rawValue ?? "\(typer.progress) / \(typer.total) · \(timeText(typer.secondsLeft)) left").font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
@@ -831,8 +1078,19 @@ struct ContentView: View {
                     Label("Caps Lock is on. Turn it off before typing.", systemImage: "capslock")
                         .font(.caption.weight(.medium)).lineLimit(1)
                 }
-                Button { editorFocused = false; typer.start() } label: {
-                    Text(typer.mode == .text ? "Type into KVM" : "Keep pressing \(typer.repeatKey.id)")
+                if typer.mode == .text, let unfinished = typer.unfinished {
+                    HStack(spacing: 8) {
+                        if unfinished.lineStart != unfinished.next {
+                            Button("Retype line \(unfinished.line)") { typer.start(from: .interruptedLine) }
+                                .help("Clear the half-typed line in the console first")
+                        }
+                        Button("Start over") { typer.start() }
+                    }
+                    .buttonStyle(.glass)
+                }
+                Button { editorFocused = false; typer.start(from: .whereStopped) } label: {
+                    Text(typer.mode == .key ? "Keep pressing \(typer.repeatKey.id)"
+                         : typer.unfinished == nil ? "Type into KVM" : "Continue where it stopped")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
@@ -841,7 +1099,7 @@ struct ContentView: View {
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled((typer.mode == .text && typer.text.isEmpty) || !typer.trusted)
+                .disabled((typer.mode == .text && typer.prepared.isEmpty) || !typer.trusted)
             }
             .transition(.opacity)
         }
@@ -859,6 +1117,6 @@ struct KVMTyperApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 540, height: 600)
+        .defaultSize(width: 540, height: 630)
     }
 }
