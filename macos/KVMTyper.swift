@@ -366,12 +366,17 @@ final class Typer: ObservableObject {
             if UserInput.holdingModifier { return .modifier }
             return text && CapsLock.isOn ? .capsLock : nil
         }
-        // Hold the next key back for a moment around a click or shortcut, until it's clear which window it leads to.
-        let noticed = Date()
-        while !cancelled && (UserInput.clicking || UserInput.holdingModifier) && Date().timeIntervalSince(noticed) < 1 {
-            Thread.sleep(forTimeInterval: 0.01)
+        // Holds the next key back for a moment around a click or shortcut, until it's clear which window it leads to.
+        func settle() {
+            let noticed = Date()
+            while !cancelled && (UserInput.clicking || UserInput.holdingModifier) && Date().timeIntervalSince(noticed) < 1 {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
         }
-        guard var current = problem() else { return cancelled ? "" : nil }
+        settle()
+        var found = problem()
+        if found == nil && UserInput.clicking { settle(); found = problem() }   // clicked during the check itself
+        guard var current = found else { return cancelled ? "" : nil }
         show(current)
         var safeSince: Date?
         while !cancelled && Date() < end {
