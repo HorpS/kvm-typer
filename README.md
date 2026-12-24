@@ -64,7 +64,7 @@ Common keys (they can differ between models, so check what the server shows on s
 
 ### Built-in safety
 
-- **Only the window you chose:** KVM Typer remembers which window is in front when the countdown ends and types only there. If another window comes to the front, it pauses, and goes on about a second after you click back into the console. If the console closes, it stops.
+- **Only the window you chose:** KVM Typer remembers which window is in front when the countdown ends and types only there. If another window comes to the front, it pauses, and goes on about a second after you click back into the console. If the console closes, it stops. (Very rarely, a key sent at the exact moment you click away gets lost, so glance at the current line before you go back.)
 - **Esc stops it from any window.** While KVM Typer is typing, Esc goes to KVM Typer and not to the server. The rest of the time, Esc works as usual.
 - **Caps Lock:** it can swap upper and lower case in your commands, so KVM Typer warns you and waits until you turn it off.
 - **Your own keys:** it also waits while you hold Ctrl, Alt, Cmd or the Windows key, so they can't mix with what it types.
