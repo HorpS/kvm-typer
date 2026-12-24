@@ -49,12 +49,18 @@ enum Keys {
         ev.post(tap: .cghidEventTap)
     }
 
-    static func type(_ c: Character) {
-        guard let (key, shift) = map[c] else { return }
-        if shift { post(56, down: true, shift: true); usleep(5_000) }
+    /// Returns false, without typing, if `interrupted` becomes true before the key goes down.
+    static func type(_ c: Character, interrupted: () -> Bool) -> Bool {
+        guard let (key, shift) = map[c] else { return true }
+        if interrupted() { return false }
+        if shift {
+            post(56, down: true, shift: true); usleep(5_000)
+            if interrupted() { post(56, down: false, shift: false); return false }
+        }
         post(key, down: true, shift: shift); usleep(5_000)
         post(key, down: false, shift: shift)
         if shift { usleep(5_000); post(56, down: false, shift: false) }
+        return true
     }
 
     /// Presses one key by its code, held long enough for a booting server to notice.
@@ -179,7 +185,10 @@ enum UserInput {
 
     /// Held down, these would turn typed letters into shortcuts.
     static var holdingModifier: Bool {
-        !CGEventSource.flagsState(.hidSystemState).isDisjoint(with: [.maskControl, .maskAlternate, .maskCommand])
+        // Asks for each key, because the combined state forgets them when KVM Typer's own keys come through.
+        [kVK_Control, kVK_RightControl, kVK_Option, kVK_RightOption, kVK_Command, kVK_RightCommand].contains {
+            CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0))
+        }
     }
 }
 
@@ -416,12 +425,13 @@ final class Typer: ObservableObject {
             DispatchQueue.main.async { self.phase = .typing }
             var started = Date()
             var expected = 0.0, typed = 0, reason = ""
-            for (i, c) in chars.enumerated() {
+            typing: for (i, c) in chars.enumerated() {
                 let checked = Date()
-                if let stop = waitUntilSafe(target, text: true) { reason = stop; break }
+                repeat {
+                    if let stop = waitUntilSafe(target, text: true) { reason = stop; break typing }
+                } while !Keys.type(c, interrupted: { UserInput.clicking })
                 let waited = Date().timeIntervalSince(checked)
                 if waited > 0.5 { started += waited }   // a pause doesn't count for the time left
-                Keys.type(c)
                 typed = i + 1
                 pause((c == "\n" ? ld : kd) / 1000)
                 expected += Keys.cost(of: c, keyDelay: kd, lineDelay: ld)
