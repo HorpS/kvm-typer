@@ -5,28 +5,11 @@ import ApplicationServices
 import Carbon.HIToolbox
 import IOKit.hidsystem
 
-// MARK: - Keyboard engine (US layout)
+// MARK: - Keyboard engine
 
 enum Keys {
-    static let map: [Character: (CGKeyCode, Bool)] = {
-        var m: [Character: (CGKeyCode, Bool)] = [:]
-        let letters: [(Character, CGKeyCode)] = [
-            ("a",0),("s",1),("d",2),("f",3),("h",4),("g",5),("z",6),("x",7),("c",8),("v",9),
-            ("b",11),("q",12),("w",13),("e",14),("r",15),("y",16),("t",17),("o",31),("u",32),
-            ("i",34),("p",35),("l",37),("j",38),("k",40),("n",45),("m",46)]
-        for (c, k) in letters { m[c] = (k, false); m[Character(c.uppercased())] = (k, true) }
-        let plain: [(Character, CGKeyCode)] = [
-            ("1",18),("2",19),("3",20),("4",21),("6",22),("5",23),("=",24),("9",25),("7",26),
-            ("-",27),("8",28),("0",29),("]",30),("[",33),("'",39),(";",41),("\\",42),(",",43),
-            ("/",44),(".",47),("`",50),(" ",49),("\t",48),("\n",36)]
-        for (c, k) in plain { m[c] = (k, false) }
-        let shifted: [(Character, CGKeyCode)] = [
-            ("!",18),("@",19),("#",20),("$",21),("^",22),("%",23),("+",24),("(",25),("&",26),
-            ("_",27),("*",28),(")",29),("}",30),("{",33),("\"",39),(":",41),("|",42),("<",43),
-            ("?",44),(">",47),("~",50)]
-        for (c, k) in shifted { m[c] = (k, true) }
-        return m
-    }()
+    /// The key presses for each character on the server's keyboard.
+    static var map = Layout.all[0].strokes
 
     /// Undo "smart" punctuation that macOS text fields like to insert.
     static func normalize(_ s: String) -> String {
@@ -43,8 +26,6 @@ enum Keys {
         return out
     }
 
-    private static func post(_ key: CGKeyCode, down: Bool, shift: Bool) { post(key, down: down, flags: shift ? .maskShift : []) }
-
     private static func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
         guard let ev = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else { return }
         ev.flags = flags
@@ -53,15 +34,25 @@ enum Keys {
 
     /// Returns false, without typing, if `interrupted` becomes true before the key goes down.
     static func type(_ c: Character, interrupted: () -> Bool) -> Bool {
-        guard let (key, shift) = map[c] else { return true }
+        guard let stroke = map[c] else { return true }
         if interrupted() { return false }
-        if shift {
-            post(56, down: true, shift: true); usleep(5_000)
-            if interrupted() { post(56, down: false, shift: false); return false }
+        var flags: CGEventFlags = []
+        func release() {
+            for m in stroke.modifiers.reversed() where flags.contains(m.flag) { flags.remove(m.flag); post(m.code, down: false, flags: flags) }
         }
-        post(key, down: true, shift: shift); usleep(5_000)
-        post(key, down: false, shift: shift)
-        if shift { usleep(5_000); post(56, down: false, shift: false) }
+        for m in stroke.modifiers {
+            flags.insert(m.flag)
+            post(m.code, down: true, flags: flags); usleep(5_000)
+            if interrupted() { release(); return false }
+        }
+        post(stroke.key, down: true, flags: flags); usleep(5_000)
+        post(stroke.key, down: false, flags: flags)
+        if !stroke.modifiers.isEmpty { usleep(5_000); release() }
+        if stroke.dead {
+            usleep(10_000)
+            post(CGKeyCode(kVK_Space), down: true, flags: []); usleep(5_000)
+            post(CGKeyCode(kVK_Space), down: false, flags: [])
+        }
         return true
     }
 
@@ -76,7 +67,7 @@ enum Keys {
 
     /// Roughly how long typing one character takes, in seconds.
     static func cost(of c: Character, keyDelay: Double, lineDelay: Double) -> Double {
-        ((map[c]?.1 == true ? 20 : 10) + (c == "\n" ? lineDelay : keyDelay)) / 1000
+        (10 + 10 * Double(map[c]?.modifiers.count ?? 0) + (map[c]?.dead == true ? 20 : 0) + (c == "\n" ? lineDelay : keyDelay)) / 1000
     }
 }
 
@@ -284,6 +275,12 @@ final class Typer: ObservableObject {
     @Published var capsLock = CapsLock.isOn
     @Published var stopKeyWorks = false     // the stop key is active in every window
     @Published var lineDone: Int?           // waiting for the user after this line
+    @Published var lineProblem: LineCheck.Result?   // or before pressing Enter, because it looks wrong
+    @Published var canSeeScreen = Screen.allowed
+    @Published var wantsScreen = false      // tried something that needs to see the screen
+    @Published var reading = false          // recognizing text
+    @Published var copiedText = ""
+    @Published var showCopied = false
     @Published var nextKeyWorks = false
     @Published var waiting = false          // during {WAIT 5}
     @Published var unfinished: Unfinished?
@@ -302,6 +299,9 @@ final class Typer: ObservableObject {
     @AppStorage("finalEnter") var finalEnter = true { didSet { unfinished = nil } }
     @AppStorage("lineByLine") var lineByLine = false
     @AppStorage("specialKeys") var specialKeys = true { didSet { unfinished = nil } }
+    @AppStorage("layout") var layoutID = "us" { didSet { useLayout() } }
+    @AppStorage("checkLines") var checkLines = false { didSet { if checkLines { prepareToSee() } } }
+    @AppStorage("quickType") var quickType = false { didSet { updateQuickKey() } }
     @AppStorage("repeatKey") var repeatKeyID = "Del"
     @AppStorage("repeatEvery") var repeatEvery: Double = 300
     @AppStorage("repeatMinutes") var repeatMinutes: Double = 5
@@ -315,13 +315,14 @@ final class Typer: ObservableObject {
     /// A single key on purpose: holding Ctrl or Cmd would mix into the typed text.
     private lazy var stopKey = HotKey(id: 1) { [weak self] in self?.stop() }
     private lazy var nextKey = HotKey(id: 2) { [weak self] in self?.nextRequested = true }
+    private lazy var quickKey = HotKey(id: 3) { [weak self] in self?.typeClipboard() }
 
     /// Esc, unless Esc is the very key being repeated.
     var stopKeyName: String { mode == .key && repeatKey.id == "Esc" ? "Space" : "Esc" }
 
     var busy: Bool {
         if case .countdown = phase { return true }
-        return phase == .typing || phase == .repeating
+        return phase == .typing || phase == .repeating || reading
     }
 
     init() {
@@ -329,14 +330,71 @@ final class Typer: ObservableObject {
         trusted = AXIsProcessTrustedWithOptions(opts)
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let t = AXIsProcessTrusted(), caps = CapsLock.isOn
+            let t = AXIsProcessTrusted(), caps = CapsLock.isOn, sees = Screen.allowed
             if trusted != t { trusted = t }
             if capsLock != caps { capsLock = caps }
+            if canSeeScreen != sees { canSeeScreen = sees }
         }
+        useLayout()
+        updateQuickKey()
+        if checkLines && canSeeScreen { prepareToSee() }
     }
 
     func openSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
+    func openScreenSettings() {
+        Screen.ask()   // puts KVM Typer in the list
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+    }
+
+    private func useLayout() {
+        Keys.map = Layout.named(layoutID).strokes
+        unfinished = nil
+    }
+
+    private func prepareToSee() {
+        guard Screen.allowed else { return Screen.ask() }
+        DispatchQueue.global(qos: .utility).async { Screen.warmUp() }
+    }
+
+    private func updateQuickKey() {
+        guard quickType else { return quickKey.disable() }
+        if !quickKey.enable(kVK_ANSI_V, modifiers: [controlKey | optionKey | cmdKey]) {
+            phase = .stopped("⌃⌥⌘V is already used by another app")
+        }
+    }
+
+    /// The shortcut: types the clipboard into the window in front, without a countdown.
+    /// It doesn't press Enter at the end, because the text hasn't been looked at here.
+    func typeClipboard() {
+        guard !busy else { return }
+        guard trusted else { return NSApp.activate() }
+        let steps = Step.steps(for: NSPasteboard.general.string(forType: .string) ?? "", specialKeys: specialKeys, finalEnter: false)
+        guard !steps.isEmpty else { phase = .stopped("The clipboard has no text"); return }
+        mode = .text
+        startTyping(steps, from: 0, now: true)
+    }
+
+    /// Lets the user draw a box on the screen and shows the text in it.
+    func copyFromScreen() {
+        guard canSeeScreen else { wantsScreen = true; return Screen.ask() }
+        reading = true
+        NSApp.hide(nil)   // out of the way of the console
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            Thread.sleep(forTimeInterval: 0.4)
+            let picture = Screen.selectedPicture()
+            DispatchQueue.main.async { NSApp.unhide(nil); NSApp.activate() }
+            let text = picture.map { Screen.text(in: $0).joined(separator: "\n") }
+            DispatchQueue.main.async {
+                self.reading = false
+                guard let text else { return }   // cancelled
+                if text.isEmpty { self.phase = .stopped("No text found there"); return }
+                self.copiedText = text
+                self.showCopied = true
+            }
+        }
     }
 
     func pasteFromClipboard() {
@@ -378,11 +436,11 @@ final class Typer: ObservableObject {
 
     /// Runs the countdown and then `work` in the background, for the window that is in front by then.
     /// `work` returns the result to show.
-    private func run(_ work: @escaping (TargetWindow) -> Phase) {
-        let cd = Int(countdown)
+    private func run(now: Bool = false, _ work: @escaping (TargetWindow) -> Phase) {
+        let cd = now ? 0 : Int(countdown)
         cancelled = false
         enableStopKey()
-        phase = .countdown(cd)
+        phase = now ? .typing : .countdown(cd)
         // Keeps macOS from slowing the app down while another window is in front.
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Typing into the console")
 
@@ -399,12 +457,13 @@ final class Typer: ObservableObject {
                 DispatchQueue.main.async { self.target = target }
                 result = work(target)
             }
-            else { result = .stopped("Not started: click into the KVM window during the countdown") }
+            else { result = .stopped(now ? "Not started: click into the KVM window first" : "Not started: click into the KVM window during the countdown") }
             DispatchQueue.main.async {
                 ProcessInfo.processInfo.endActivity(activity)
                 self.disableKeys()
                 self.hold = nil
                 self.lineDone = nil
+                self.lineProblem = nil
                 self.waiting = false
                 self.target = nil
                 self.phase = result
@@ -467,12 +526,38 @@ final class Typer: ObservableObject {
         }
     }
 
+    /// Compares the line just typed with what the KVM window shows. Returns nil if it looks right.
+    private func checkLine(_ line: String, in target: TargetWindow) -> LineCheck.Result? {
+        let started = Date()
+        var worst: LineCheck.Result = .notFound
+        // The console can be a moment behind, so look again before raising the alarm.
+        while !cancelled {
+            if let picture = Screen.picture(ofWindow: target.number) {
+                worst = .notFound
+                for size in [1, 1.5, 2.2, 0.8] {
+                    guard !cancelled, let image = size == 1 ? picture : Screen.resized(picture, by: size) else { break }
+                    let result = LineCheck.compare(line, with: Screen.text(in: image))
+                    if result == .same { return nil }
+                    if result == .different { worst = .different }
+                }
+            }
+            if Date().timeIntervalSince(started) > 2 { return worst }
+            pause(0.2)
+        }
+        return nil
+    }
+
     /// Waits after a finished line until the user goes on. The keys only work while the KVM window
     /// is in front, so they stay free in every other window. Returns why to stop, or nil to go on.
-    private func waitForNext(_ target: TargetWindow, line: Int) -> String? {
+    private func waitForNext(_ target: TargetWindow, line: Int, problem: LineCheck.Result? = nil) -> String? {
         nextRequested = false
         comingBack = false
-        DispatchQueue.main.async { self.lineDone = line; self.disableKeys() }
+        DispatchQueue.main.async {
+            self.lineDone = line
+            self.lineProblem = problem
+            self.disableKeys()
+            if problem != nil { NSSound.beep(); NSApp.requestUserAttention(.informationalRequest) }
+        }
         var keysOn = false
         while !cancelled && !nextRequested {
             if !target.exists { return ": the KVM window was closed" }
@@ -488,7 +573,7 @@ final class Typer: ObservableObject {
             }
             Thread.sleep(forTimeInterval: 0.05)
         }
-        DispatchQueue.main.async { self.lineDone = nil; self.disableKeys(); self.enableStopKey() }
+        DispatchQueue.main.async { self.lineDone = nil; self.lineProblem = nil; self.disableKeys(); self.enableStopKey() }
         if comingBack {
             // A window that has just come to the front can miss the first keys, so let it settle.
             let asked = Date()
@@ -533,9 +618,14 @@ final class Typer: ObservableObject {
 
     private var secondsLeftNow: Double { DispatchQueue.main.sync { secondsLeft } }
 
-    private func startTyping(_ steps: [Step], from first: Int) {
+    private func startTyping(_ steps: [Step], from first: Int, now: Bool = false) {
         guard first < steps.count else { return }
-        let kd = keyDelay, ld = lineDelay, lineByLine = lineByLine
+        let kd = keyDelay, ld = lineDelay, lineByLine = lineByLine, check = checkLines
+        if check && !canSeeScreen {
+            wantsScreen = true
+            phase = .stopped("Not started: checking lines needs Screen Recording access")
+            return
+        }
         let costs = steps.map { $0.cost(keyDelay: kd, lineDelay: ld) }
         let estimate = costs[first...].reduce(0, +)
         let lines = steps.last!.line
@@ -543,12 +633,22 @@ final class Typer: ObservableObject {
         progress = first
         secondsLeft = estimate
 
-        run { [self] target in
+        run(now: now) { [self] target in
             DispatchQueue.main.async { self.phase = .typing }
             var started = Date()
+            var approved: Int?   // the user has looked at the line before this Enter
             var expected = 0.0, next = first, reason = ""
             typing: while next < steps.count {
                 let step = steps[next]
+                if check, step.isEnter, approved != next, let line = Step.typedLine(in: steps, before: next) {
+                    let looking = Date()
+                    if let problem = checkLine(line, in: target) {
+                        if let stop = waitForNext(target, line: step.line, problem: problem) { reason = stop; break }
+                        approved = next
+                    }
+                    started += Date().timeIntervalSince(looking)
+                    if cancelled { break }
+                }
                 let checked = Date()
                 while true {
                     if let stop = waitUntilSafe(target, text: true) { reason = stop; break typing }
@@ -577,6 +677,11 @@ final class Typer: ObservableObject {
                 }
             }
             let end = next
+            // Without Enter at the end, the last line is still waiting to be looked at.
+            if check, end == steps.count, !steps[end - 1].isEnter, let line = Step.typedLine(in: steps, before: end), checkLine(line, in: target) == .different {
+                DispatchQueue.main.async { self.unfinished = nil }
+                return .stopped("Line \(lines) looks different on screen. Check it before pressing Enter")
+            }
             DispatchQueue.main.async {
                 self.unfinished = end > 0 && end < steps.count ? Unfinished(steps: steps, next: end) : nil
             }
@@ -609,6 +714,34 @@ final class Typer: ObservableObject {
 }
 
 // MARK: - Views
+
+/// The text found on the screen, to look over before copying it.
+struct CopiedTextView: View {
+    @ObservedObject var typer: Typer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Text from the console").font(.headline)
+            TextEditor(text: $typer.copiedText)
+                .font(.system(size: 12, design: .monospaced))
+                .frame(minHeight: 160)
+            Text("Look it over first: 0 and O, 1 and l, and small symbols are easy to mix up.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { typer.showCopied = false }.keyboardShortcut(.cancelAction)
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(typer.copiedText, forType: .string)
+                    typer.showCopied = false
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 460, height: 320)
+    }
+}
 
 /// Keeps the hosting window above other apps' windows while `floating` is true.
 struct WindowLevelSetter: NSViewRepresentable {
@@ -678,6 +811,7 @@ struct ContentView: View {
 
     var status: (String, Color) {
         if typer.hold != nil || typer.lineDone != nil { return ("Paused", .primary) }
+        if typer.reading { return ("Reading", .primary) }
         switch typer.phase {
         case .countdown: return ("Starting", .primary)
         case .typing: return ("Typing", .primary)
@@ -690,7 +824,11 @@ struct ContentView: View {
         GlassEffectContainer(spacing: 12) {
             VStack(spacing: 14) {
                 header
-                if !typer.trusted { permissionBanner.transition(.opacity.combined(with: .scale(scale: 0.97))) }
+                if !typer.trusted {
+                    permissionBanner("Accessibility access needed", "Turn on KVM Typer in Privacy & Security → Accessibility.", typer.openSettings)
+                } else if !typer.canSeeScreen && (typer.checkLines || typer.wantsScreen) {
+                    permissionBanner("Screen Recording access needed", "Turn on KVM Typer in Privacy & Security → Screen Recording, then open it again.", typer.openScreenSettings)
+                }
                 if typer.mode == .text { editor } else { keyPicker }
                 settings
                 actionArea
@@ -744,21 +882,22 @@ struct ContentView: View {
         }
     }
 
-    var permissionBanner: some View {
+    func permissionBanner(_ title: String, _ hint: String, _ open: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "hand.raised").foregroundStyle(.secondary).font(.title3)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Accessibility access needed").font(.callout.weight(.semibold))
-                Text("Turn on KVM Typer in Privacy & Security → Accessibility.")
+                Text(title).font(.callout.weight(.semibold))
+                Text(hint)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            Button("Open Settings") { typer.openSettings() }
+            Button("Open Settings", action: open)
                 .buttonStyle(.glass)
         }
         .padding(14)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .transition(.opacity.combined(with: .scale(scale: 0.97)))
     }
 
     var keyPicker: some View {
@@ -846,7 +985,7 @@ struct ContentView: View {
                         Label(typer.hidden ? "Skips some" : "Skips \(String(unsupported.prefix(10)))", systemImage: "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).layoutPriority(-1)
-                            .help("Only English letters, digits and standard symbols can be typed.")
+                            .help("The \(Layout.named(typer.layoutID).name) keyboard has no key for these. You can change it in ⋯ → Server keyboard.")
                     }
                     Spacer(minLength: 0)
                     if typer.hidden {
@@ -897,11 +1036,21 @@ struct ContentView: View {
                 .disabled(typer.hidden)
                 Toggle("Press keys written like {F2}", isOn: $typer.specialKeys)
             }
+            Section("Console") {
+                Button("Copy text from the console…") { typer.copyFromScreen() }
+                Menu("Server keyboard") {
+                    Picker("Server keyboard", selection: $typer.layoutID) {
+                        ForEach(Layout.all) { Text($0.name).tag($0.id) }
+                    }
+                    .pickerStyle(.inline).labelsHidden()
+                }
+                Toggle("Type the clipboard with ⌃⌥⌘V", isOn: $typer.quickType)
+            }
             Section { Toggle("Hide text", isOn: $typer.hidden) }
         } label: { Image(systemName: "ellipsis").frame(width: 14, height: 14) }
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Snippets, special keys, hide text")
+        .help("Snippets, special keys, copy text from the console")
         .accessibilityLabel("More")
         .alert("Save as snippet", isPresented: $snippets.naming) {
             TextField("Name", text: $snippets.newName)
@@ -920,6 +1069,7 @@ struct ContentView: View {
         .sheet(item: $snippets.filling) { snippet in
             FillBlanksView(snippet: snippet, store: snippets) { addText($0) }
         }
+        .sheet(isPresented: $typer.showCopied) { CopiedTextView(typer: typer) }
     }
 
     func use(_ snippet: Snippet) {
@@ -974,6 +1124,8 @@ struct ContentView: View {
                         ParamRow(title: "Countdown", value: $typer.countdown, range: 1...15, step: 1, unit: "s")
                         if typer.mode == .text {
                             SwitchRow(title: "Press Enter after the last line", isOn: $typer.finalEnter)
+                            SwitchRow(title: "Check each line before pressing Enter", isOn: $typer.checkLines)
+                                .help("Compares it with the screen and stops if letters or digits are missing")
                             SwitchRow(title: "Wait after each line to check the result", isOn: $typer.lineByLine)
                         }
                     }
@@ -1029,15 +1181,18 @@ struct ContentView: View {
         case .typing where typer.lineDone != nil:
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Line \(typer.lineDone ?? 0) done").font(.callout.weight(.semibold))
-                    Text("Check the result, then go on").font(.caption).foregroundStyle(.secondary)
+                    let line = typer.lineDone ?? 0
+                    Text(typer.lineProblem == nil ? "Line \(line) done"
+                         : typer.lineProblem == .different ? "Line \(line) looks different" : "Can't see line \(line)").font(.callout.weight(.semibold))
+                    Text(typer.lineProblem == nil ? "Check the result, then go on"
+                         : typer.lineProblem == .different ? "Check it on the screen" : "Normal for a password").font(.caption).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
                 stopButton("Stop")
                 Button { typer.next() } label: {
                     HStack(spacing: 6) {
-                        Text("Next line")
+                        Text(typer.lineProblem == nil ? "Next line" : "Press Enter")
                         Text("⌘↩").opacity(0.7)
                     }
                 }
@@ -1134,6 +1289,6 @@ struct KVMTyperApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 540, height: 630)
+        .defaultSize(width: 540, height: 660)
     }
 }

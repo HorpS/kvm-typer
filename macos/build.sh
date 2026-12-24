@@ -24,7 +24,7 @@ iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns
 cp Info.plist "$APP/Contents/Info.plist"
 # Universal binary: runs on Apple Silicon and Intel Macs.
 for arch in arm64 x86_64; do
-  swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos26.0" KVMTyper.swift SpecialKeys.swift Snippets.swift -o "$TMP/KVMTyper-$arch"
+  swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos26.0" KVMTyper.swift SpecialKeys.swift Layouts.swift Snippets.swift Screen.swift LineCheck.swift -o "$TMP/KVMTyper-$arch"
 done
 lipo -create "$TMP/KVMTyper-arm64" "$TMP/KVMTyper-x86_64" -output "$APP/Contents/MacOS/KVMTyper"
 # Sign with the project's certificate if this Mac has it (see setup_signing.sh), so macOS keeps the

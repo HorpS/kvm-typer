@@ -1,6 +1,7 @@
 // Turns the text into the things to send: characters, special keys like {F2} or {CTRL+C}, and pauses like {WAIT 5}.
 import Carbon.HIToolbox
 import Foundation
+import IOKit.hidsystem
 
 struct Step {
     enum Action {
@@ -40,13 +41,38 @@ struct Step {
         }
         return steps
     }
+
+    /// The text typed in the line that ends at `end`, if it can be compared with the screen:
+    /// special keys and Tab change the line in ways that can't be foreseen.
+    static func typedLine(in steps: [Step], before end: Int) -> String? {
+        guard end > 0 else { return nil }
+        let number = steps[end - 1].line
+        var line = ""
+        for step in steps[..<end].reversed() {
+            guard step.line == number else { break }
+            switch step.action {
+            case .type("\t"), .press: return nil
+            case .type(let c): line.append(c)
+            case .wait: break
+            }
+        }
+        line = String(line.reversed())
+        return LineCheck.canCheck(line) ? line : nil
+    }
 }
 
 enum Modifier: String {
-    case ctrl = "CTRL", alt = "ALT", shift = "SHIFT"
+    case ctrl = "CTRL", alt = "ALT", shift = "SHIFT", altGr = "ALTGR"
 
-    var code: CGKeyCode { CGKeyCode([.ctrl: kVK_Control, .alt: kVK_Option, .shift: kVK_Shift][self]!) }
-    var flag: CGEventFlags { [.ctrl: .maskControl, .alt: .maskAlternate, .shift: .maskShift][self]! }
+    var code: CGKeyCode { CGKeyCode([.ctrl: kVK_Control, .alt: kVK_Option, .shift: kVK_Shift, .altGr: kVK_RightOption][self]!) }
+    var flag: CGEventFlags {
+        switch self {
+        case .ctrl: return .maskControl
+        case .alt: return .maskAlternate
+        case .shift: return .maskShift
+        case .altGr: return [.maskAlternate, CGEventFlags(rawValue: UInt64(NX_DEVICERALTKEYMASK))]   // says that it's the right one
+        }
+    }
 }
 
 enum SpecialKeys {
@@ -102,14 +128,14 @@ enum SpecialKeys {
         }
         var parts = first.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
         guard let last = parts.popLast() else { return nil }
-        var modifiers = parts.compactMap(Modifier.init)
+        var modifiers = parts.compactMap(Modifier.init).filter { $0 != .altGr }
         guard modifiers.count == parts.count, Set(parts).count == parts.count else { return nil }
         if let code = codes[last] {
             return Array(repeating: .press(CGKeyCode(code), modifiers), count: times)
         }
         // A single letter, digit or symbol only makes sense together with Ctrl, Alt or Shift.
-        guard !modifiers.isEmpty, last.count == 1, let c = last.lowercased().first, let (code, shift) = Keys.map[c] else { return nil }
-        if shift && !modifiers.contains(.shift) { modifiers.append(.shift) }
-        return Array(repeating: .press(code, modifiers), count: times)
+        guard !modifiers.isEmpty, last.count == 1, let c = last.lowercased().first, let stroke = Keys.map[c], !stroke.dead else { return nil }
+        modifiers += stroke.modifiers.filter { !modifiers.contains($0) }
+        return Array(repeating: .press(stroke.key, modifiers), count: times)
     }
 }
