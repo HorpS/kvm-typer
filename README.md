@@ -40,7 +40,7 @@ Free and open source. Nothing to install besides the app itself. Need an older v
 1. Paste your commands into the big text box (or click **Paste**).
 2. Click **Type into KVM**.
 3. A countdown starts. **Click inside the KVM console window** before it ends.
-4. KVM Typer types the text there. Each line ends with Enter, so each command runs. Click **Stop** to end early.
+4. KVM Typer types the text there. Each line ends with Enter, so each command runs. Press **Esc** or click **Stop** to end early.
 
 Under the text box you can see about how long the typing will take. While it types, you see the time left.
 
@@ -50,9 +50,7 @@ Tip: click the **pin** button to keep KVM Typer above other windows while you wo
 
 1. Click the small **repeat** button (two arrows) next to the pin and choose the key. Click it again to go back to typing text.
 2. Click **Keep pressing …**, then click inside the KVM console window before the countdown ends.
-3. Restart the server. KVM Typer keeps pressing the key until you click **Stop** or the **Stop after** time runs out.
-
-It pauses while KVM Typer itself is the window in front, so click back into the console if you leave it.
+3. Restart the server. KVM Typer keeps pressing the key until you press **Esc**, click **Stop**, or the **Stop after** time runs out. (If the key you repeat is Esc itself, **F10** stops it.)
 
 Common keys (they can differ between models, so check what the server shows on screen):
 
@@ -64,6 +62,14 @@ Common keys (they can differ between models, so check what the server shows on s
 | Lenovo | F1 | F12 |
 | Intel | F2 | F6 |
 
+### Built-in safety
+
+- **Only the window you chose:** KVM Typer remembers which window is in front when the countdown ends and types only there. If another window comes to the front, it pauses, and goes on about a second after you click back into the console. If the console closes, it stops.
+- **Esc stops it from any window.** While KVM Typer is typing, Esc goes to KVM Typer and not to the server. The rest of the time, Esc works as usual.
+- **Caps Lock:** it can swap upper and lower case in your commands, so KVM Typer warns you and waits until you turn it off.
+
+If your console runs in a browser, stay on its tab: KVM Typer can tell windows apart, but not tabs inside one window.
+
 ### Settings
 
 - **Key delay**: pause between key presses. If letters go missing or appear twice, raise it to 50–100 ms.
@@ -74,12 +80,13 @@ Common keys (they can differ between models, so check what the server shows on s
 
 ### If something goes wrong
 
+- **It says "Paused":** click back into the console window, or turn off Caps Lock, depending on what the message says.
 - **Wrong symbols** (like `|`, `"`, `@` or `\`): switch your computer's keyboard layout to English (US) before typing. The server's layout should be US too.
 - **Some characters are skipped:** only English letters, digits and standard symbols can be typed. The app shows which characters it will skip.
 - **Nothing is typed (Windows):** if the KVM viewer runs as administrator, right-click KVM Typer and choose **Run as administrator**.
 - **Nothing is typed (Mac):** check the Accessibility switch for KVM Typer in System Settings, then quit and reopen the app.
 
-> **Be careful where you click during the countdown.** The text goes into whichever window is in front. If that's a terminal on your own computer, the commands run there.
+> **Be careful where you click during the countdown.** The text goes into whichever window is in front when it ends. If that's a terminal on your own computer, the commands run there.
 
 ## Privacy
 
