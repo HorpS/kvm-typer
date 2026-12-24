@@ -62,6 +62,46 @@ Common keys (they can differ between models, so check what the server shows on s
 | Lenovo | F1 | F12 |
 | Intel | F2 | F6 |
 
+### If you stop halfway
+
+After **Esc** or **Stop**, KVM Typer remembers where it was:
+
+- **Continue where it stopped** goes on with the very next character.
+- **Retype line …** types the interrupted line again from its start. Clear the half-typed line in the console first (**Ctrl+U** or **Ctrl+C** in most shells).
+- **Start over** types everything from the beginning.
+
+Changing the text clears this.
+
+### One line at a time
+
+Turn on **Wait after each line** in Settings. After every command KVM Typer waits, so you can check the result. Press **Ctrl+Enter** (Mac: **⌘ Return**) in the console window for the next line, or click **Next line**.
+
+### Special keys
+
+Write a key in capitals inside braces, and KVM Typer presses it instead of typing it. You can also pick one from **⋯ → Insert key**.
+
+| Write | What it does |
+| --- | --- |
+| `{F1}` … `{F12}`, `{ENTER}`, `{ESC}`, `{TAB}`, `{SPACE}`, `{BACKSPACE}`, `{DEL}`, `{INS}` | Presses that key |
+| `{UP}`, `{DOWN}`, `{LEFT}`, `{RIGHT}`, `{HOME}`, `{END}`, `{PGUP}`, `{PGDN}` | Moves around in menus |
+| `{DOWN 3}` | Presses it 3 times (up to 50) |
+| `{CTRL+C}`, `{CTRL+ALT+F2}`, `{SHIFT+TAB}` | Key combinations with `CTRL`, `ALT` and `SHIFT` |
+| `{WAIT 5}` | Waits 5 seconds (up to 600) |
+
+- A line with only special keys doesn't press Enter at the end. Add `{ENTER}` where you need it.
+- Everything else in braces is typed as it is, so scripts with `${HOME}`, `{a,b}` or `{print $1}` are safe. If your text really contains something like `{F2}`, turn off **⋯ → Press keys written like {F2}**.
+- Some combinations are taken by your own computer before they reach the console, such as Alt+Tab, or Ctrl+Alt+Del on Windows. Use the console's own menu for those.
+
+### Snippets
+
+Save commands you use often with **⋯ → Save text as snippet**, and pick them from the same menu later. Write the parts that change in capitals, like `ip addr add {IP}/24 dev {INTERFACE}`, and KVM Typer asks for them each time.
+
+Snippets are saved as plain text on your computer, so don't put passwords in them.
+
+### Hide what you paste
+
+**⋯ → Hide text** shows dots instead of the text, for example for a password while you share your screen. The console may still show what's typed there.
+
 ### Built-in safety
 
 - **Only the window you chose:** KVM Typer remembers which window is in front when the countdown ends and types only there. If another window comes to the front, it pauses, and goes on about a second after you click back into the console. If the console closes, it stops. (Very rarely, a key sent at the exact moment you click away gets lost, so glance at the current line before you go back.)
@@ -77,6 +117,7 @@ If your console runs in a browser, stay on its tab: KVM Typer can tell windows a
 - **After Enter**: pause after each line. Raise it if commands need time to finish before the next one.
 - **Countdown**: how many seconds you have to click into the console.
 - **Press Enter after the last line**: turn off to type the last command without running it, so you can check it first.
+- **Wait after each line**: see [One line at a time](#one-line-at-a-time).
 - **Press every** and **Stop after** (Repeat a key): how often the key is pressed, and when it stops by itself.
 
 ### If something goes wrong
@@ -91,7 +132,7 @@ If your console runs in a browser, stay on its tab: KVM Typer can tell windows a
 
 ## Privacy
 
-KVM Typer works fully offline and never sends anything anywhere. It doesn't save the text you paste; it only remembers its settings. It reads the clipboard only when you click **Paste**, and presses keys only after you start it.
+KVM Typer works fully offline and never sends anything anywhere. It doesn't save the text you paste, only its settings and the snippets you choose to save. It reads the clipboard only when you click **Paste**, and presses keys only after you start it.
 
 ## For developers
 

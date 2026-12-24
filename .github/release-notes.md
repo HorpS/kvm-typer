@@ -1,13 +1,11 @@
 ## What's new
 
-- **Repeat a key:** keeps pressing F11, Del, F2 or another key while a server restarts, so you don't miss the boot menu or BIOS setup.
-- **Types only into the window you chose:** pauses if another window comes to the front, and goes on when you click back.
-- **Esc stops it from any window.**
-- **Caps Lock warning**, and typing waits until it's off.
-- **Time estimate** before you start, and the time left while it types.
-- Tidier window with less empty space at the top.
-
-**Updating on a Mac:** you need to allow this version once more under **System Settings → Privacy & Security → Accessibility** (if KVM Typer is already on the list, remove it with **−** and add it again). From this version on, macOS should remember it after updates.
+- **Continue where it stopped:** after a stop, go on from the same spot, retype the interrupted line, or start over.
+- **Special keys in your text:** write `{F2}`, `{DOWN 3}`, `{CTRL+C}` or `{WAIT 5}` to get through installers and BIOS menus.
+- **Snippets:** save commands you use often, with blanks like `{IP}` that KVM Typer asks for.
+- **One line at a time:** waits after each command so you can check the result.
+- **Hide text:** shows dots instead of a password while you share your screen.
+- **Fixed:** "Press Enter after the last line" now also works when the pasted text doesn't end with a line break. **If you relied on the last command not being run, turn this setting off.**
 
 ## Download
 
