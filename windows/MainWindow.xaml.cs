@@ -648,6 +648,7 @@ public partial class MainWindow : Window
     // ---- Line by line ----
 
     readonly ManualResetEventSlim nextRequested = new();
+    volatile bool comingBack;
     IntPtr currentTarget;
 
     void Next_Click(object sender, RoutedEventArgs e) => Next();
@@ -655,6 +656,7 @@ public partial class MainWindow : Window
     /// Goes on with the next line; the button brings the KVM window back to the front.
     void Next()
     {
+        comingBack = true;
         TargetWindow.Activate(currentTarget);
         nextRequested.Set();
     }
@@ -664,6 +666,7 @@ public partial class MainWindow : Window
     string? WaitForNext(IntPtr target, int line, CancellationToken token)
     {
         nextRequested.Reset();
+        comingBack = false;
         Dispatcher.Invoke(() =>
         {
             LineDoneTitle.Text = $"Line {line} done";
@@ -693,7 +696,18 @@ public partial class MainWindow : Window
             EnableStopKey(true);
             SetPhase(Phase.Typing);
         });
-        return null;
+        if (comingBack)
+        {
+            // A window that has just come to the front can miss the first keys, so let it settle.
+            var asked = Stopwatch.StartNew();
+            var inFront = new Stopwatch();
+            while (!token.IsCancellationRequested && asked.ElapsedMilliseconds < 3000 && inFront.ElapsedMilliseconds <= 700)
+            {
+                if (TargetWindow.InFront() == target) inFront.Start(); else inFront.Reset();
+                token.WaitHandle.WaitOne(50);
+            }
+        }
+        return token.IsCancellationRequested ? "" : null;
     }
 
     async Task<string> RepeatAsync(RepeatKey key, IntPtr target, CancellationToken token)

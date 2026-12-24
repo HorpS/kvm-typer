@@ -144,7 +144,10 @@ struct TargetWindow {
 
     /// Brings the window back to the front.
     func activate() {
-        if let focused { AXUIElementPerformAction(focused, kAXRaiseAction as CFString) }
+        if let focused {
+            AXUIElementSetMessagingTimeout(focused, 0.5)   // don't freeze along with an app that isn't answering
+            AXUIElementPerformAction(focused, kAXRaiseAction as CFString)
+        }
         guard let app = NSRunningApplication(processIdentifier: pid) else { return }
         NSApp.yieldActivation(to: app)
         app.activate()
@@ -307,7 +310,7 @@ final class Typer: ObservableObject {
 
     private var cancelled = false
     private var timer: Timer?
-    private var nextRequested = false
+    private var nextRequested = false, comingBack = false
     private var target: TargetWindow?
     /// A single key on purpose: holding Ctrl or Cmd would mix into the typed text.
     private lazy var stopKey = HotKey(id: 1) { [weak self] in self?.stop() }
@@ -344,6 +347,7 @@ final class Typer: ObservableObject {
 
     /// Goes on with the next line; the button brings the KVM window back to the front.
     func next() {
+        comingBack = true
         nextRequested = true
         target?.activate()
     }
@@ -467,6 +471,7 @@ final class Typer: ObservableObject {
     /// is in front, so they stay free in every other window. Returns why to stop, or nil to go on.
     private func waitForNext(_ target: TargetWindow, line: Int) -> String? {
         nextRequested = false
+        comingBack = false
         DispatchQueue.main.async { self.lineDone = line; self.disableKeys() }
         var keysOn = false
         while !cancelled && !nextRequested {
@@ -484,6 +489,16 @@ final class Typer: ObservableObject {
             Thread.sleep(forTimeInterval: 0.05)
         }
         DispatchQueue.main.async { self.lineDone = nil; self.disableKeys(); self.enableStopKey() }
+        if comingBack {
+            // A window that has just come to the front can miss the first keys, so let it settle.
+            let asked = Date()
+            var inFrontSince: Date?
+            while !cancelled && Date().timeIntervalSince(asked) < 3 {
+                inFrontSince = target.isInFront ? inFrontSince ?? Date() : nil
+                if let since = inFrontSince, Date().timeIntervalSince(since) > 0.7 { break }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
         return cancelled ? "" : nil
     }
 
@@ -844,6 +859,7 @@ struct ContentView: View {
                         .keyboardShortcut(typer.hidden ? KeyboardShortcut("v", modifiers: .command) : nil)   // the dots can't take a paste themselves
                     Button { typer.text = "" } label: { Image(systemName: "xmark") }
                         .help("Clear")
+                        .accessibilityLabel("Clear")
                         .disabled(typer.text.isEmpty)
                 }
                 .buttonStyle(.glass)
