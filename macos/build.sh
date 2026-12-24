@@ -27,7 +27,12 @@ for arch in arm64 x86_64; do
   swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos26.0" KVMTyper.swift -o "$TMP/KVMTyper-$arch"
 done
 lipo -create "$TMP/KVMTyper-arm64" "$TMP/KVMTyper-x86_64" -output "$APP/Contents/MacOS/KVMTyper"
-codesign --force -s - "$APP"
+# Sign with the project's certificate if this Mac has it (see setup_signing.sh), so macOS keeps the
+# Accessibility permission between versions. Otherwise sign without one; the app works the same.
+SIGN_AS="-"
+if security find-certificate -c "KVM Typer Signing" >/dev/null 2>&1; then SIGN_AS="KVM Typer Signing"; fi
+codesign --force --timestamp=none -s "$SIGN_AS" "$APP"
+echo "==> Signed as: $SIGN_AS"
 echo "==> Built $APP"
 
 if [[ "${1:-}" == "--zip" ]]; then

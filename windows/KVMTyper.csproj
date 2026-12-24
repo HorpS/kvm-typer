@@ -9,7 +9,7 @@
     <RootNamespace>KVMTyper</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>KVM Typer</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <!-- WPF's Fluent (Windows 11) theme is marked experimental. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

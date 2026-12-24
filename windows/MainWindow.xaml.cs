@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Shell;
 using Microsoft.Win32;
@@ -19,12 +21,15 @@ public partial class MainWindow : Window
         LineDelaySlider.Value = settings.LineDelay;
         CountdownSlider.Value = settings.Countdown;
         FinalEnterBox.IsChecked = settings.FinalEnter;
+        RepeatEverySlider.Value = settings.RepeatEvery;
+        RepeatMinutesSlider.Value = settings.RepeatMinutes;
+        AddKeyButtons();
+        (settings.RepeatMode ? KeyModeButton : TextModeButton).IsChecked = true;
         ShowSettings(settings.ShowSettings);
         SetPinned(settings.Pinned);
 
         ready = true;
-        UpdateSliderLabels();
-        UpdateTextInfo();
+        UpdateMode();
         Input.Focus();
 
         PreviewKeyDown += OnPreviewKeyDown;
@@ -97,6 +102,48 @@ public partial class MainWindow : Window
         settings.Pinned = pinned;
     }
 
+    // ---- Mode: type text, or repeat one key ----
+
+    bool RepeatMode => KeyModeButton.IsChecked == true;
+    RepeatKey SelectedKey => RepeatKey.Find(settings.RepeatKey);
+
+    void AddKeyButtons()
+    {
+        foreach (var key in RepeatKey.All)
+        {
+            var button = new RadioButton
+            {
+                Content = key.Name, GroupName = "Key", Height = 32, Margin = new Thickness(3), Padding = new Thickness(0),
+                Style = (Style)FindResource("Pill"),
+                IsChecked = key == SelectedKey,
+                ToolTip = key.Hint.Length > 0 ? key.Hint : null,
+            };
+            button.Checked += (_, _) => { settings.RepeatKey = key.Name; UpdateMode(); };
+            KeyGrid.Children.Add(button);
+        }
+    }
+
+    void Mode_Checked(object sender, RoutedEventArgs e) => UpdateMode();
+
+    void UpdateMode()
+    {
+        if (!ready) return;
+        var text = RepeatMode ? Visibility.Collapsed : Visibility.Visible;
+        var repeat = RepeatMode ? Visibility.Visible : Visibility.Collapsed;
+        foreach (UIElement el in new UIElement[] { TextCard, KeyDelayLabel, KeyDelaySlider, KeyDelayText,
+                                                   LineDelayLabel, LineDelaySlider, LineDelayText, FinalEnterBox })
+            el.Visibility = text;
+        foreach (UIElement el in new UIElement[] { KeyCard, RepeatEveryLabel, RepeatEverySlider, RepeatEveryText,
+                                                   RepeatMinutesLabel, RepeatMinutesSlider, RepeatMinutesText })
+            el.Visibility = repeat;
+
+        var key = SelectedKey;
+        KeyHint.Text = key.Hint.Length > 0 ? $"{key.Name}: {key.Hint}" : " ";
+        StartButton.Content = RepeatMode ? $"Keep pressing {key.Name}" : "Type into KVM";
+        CountdownHint.Text = RepeatMode ? $"{key.Name} is pressed when the timer ends" : "Typing starts when the timer ends";
+        UpdateSliderLabels();
+    }
+
     // ---- Text box ----
 
     void Paste_Click(object sender, RoutedEventArgs e)
@@ -106,7 +153,7 @@ public partial class MainWindow : Window
 
     void Clear_Click(object sender, RoutedEventArgs e) => Input.Clear();
 
-    void Input_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => UpdateTextInfo();
+    void Input_TextChanged(object sender, TextChangedEventArgs e) => UpdateTextInfo();
 
     void UpdateTextInfo()
     {
@@ -115,15 +162,35 @@ public partial class MainWindow : Window
         Placeholder.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         int lines = text.Length == 0 ? 0 : KeySender.Normalize(text).Split('\n').Length;
         int chars = KeySender.Normalize(text).Length;
-        CountText.Text = $"{lines} lines · {chars} characters";
+        var typed = Prepared();
+        double ms = typed.Sum(c => KeySender.Cost(c, (int)KeyDelaySlider.Value, (int)LineDelaySlider.Value));
+        CountText.Text = $"{lines} lines · {chars} characters" + (typed.Length > 0 ? $" · about {TimeText(ms / 1000)}" : "");
 
         var bad = KeySender.Normalize(text).Where(c => !KeySender.CanType(c)).Distinct().Take(10).ToArray();
         WarningText.Text = bad.Length > 0 ? "⚠ Skips " + new string(bad) : "";
-        StartButton.IsEnabled = text.Length > 0;
+        StartButton.IsEnabled = RepeatMode || text.Length > 0;
         ClearButton.IsEnabled = text.Length > 0;
     }
 
+    /// The characters that will actually be typed.
+    char[] Prepared()
+    {
+        string text = KeySender.Normalize(Input.Text);
+        if (FinalEnterBox.IsChecked != true) text = text.TrimEnd('\n');
+        return text.Where(KeySender.CanType).ToArray();
+    }
+
+    /// "12 s", "2 min 5 s"
+    static string TimeText(double seconds)
+    {
+        int s = Math.Max(1, (int)Math.Ceiling(seconds));
+        if (s < 60) return $"{s} s";
+        return s % 60 == 0 ? $"{s / 60} min" : $"{s / 60} min {s % 60} s";
+    }
+
     // ---- Settings ----
+
+    void FinalEnter_Click(object sender, RoutedEventArgs e) => UpdateTextInfo();
 
     void Slider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSliderLabels();
 
@@ -144,7 +211,12 @@ public partial class MainWindow : Window
         KeyDelayText.Text = $"{KeyDelaySlider.Value:0} ms";
         LineDelayText.Text = $"{LineDelaySlider.Value:0} ms";
         CountdownText.Text = $"{CountdownSlider.Value:0} s";
-        SettingsSummary.Text = $"{KeyDelaySlider.Value:0} ms · {LineDelaySlider.Value:0} ms · {CountdownSlider.Value:0} s";
+        RepeatEveryText.Text = $"{RepeatEverySlider.Value:0} ms";
+        RepeatMinutesText.Text = $"{RepeatMinutesSlider.Value:0} min";
+        SettingsSummary.Text = RepeatMode
+            ? $"{RepeatEveryText.Text} · {RepeatMinutesText.Text} · {CountdownText.Text}"
+            : $"{KeyDelayText.Text} · {LineDelayText.Text} · {CountdownText.Text}";
+        UpdateTextInfo(); // the time estimate depends on the delays
     }
 
     void SaveSettings()
@@ -153,6 +225,9 @@ public partial class MainWindow : Window
         settings.LineDelay = LineDelaySlider.Value;
         settings.Countdown = CountdownSlider.Value;
         settings.FinalEnter = FinalEnterBox.IsChecked == true;
+        settings.RepeatMode = RepeatMode;
+        settings.RepeatEvery = RepeatEverySlider.Value;
+        settings.RepeatMinutes = RepeatMinutesSlider.Value;
         settings.Save();
     }
 
@@ -174,25 +249,24 @@ public partial class MainWindow : Window
         PasteButton.IsEnabled = idle;
         ClearButton.IsEnabled = idle && Input.Text.Length > 0;
         SettingsGrid.IsEnabled = idle;
-        StatusText.Text = p switch { Phase.Countdown => "Starting", Phase.Typing => "Typing", _ => "Ready" };
+        ModePanel.IsEnabled = idle;
+        KeyGrid.IsEnabled = idle;
+        StatusText.Text = p switch { Phase.Countdown => "Starting", Phase.Typing => RepeatMode ? "Pressing" : "Typing", _ => "Ready" };
     }
 
     async void Start()
     {
-        string text = KeySender.Normalize(Input.Text);
-        if (FinalEnterBox.IsChecked != true) text = text.TrimEnd('\n');
-        char[] chars = text.Where(KeySender.CanType).ToArray();
-        if (chars.Length == 0) return;
+        if (cts != null) return;
+        bool repeat = RepeatMode;
+        char[] chars = Prepared();
+        if (!repeat && chars.Length == 0) return;
 
         SaveSettings();
-        int keyDelay = (int)KeyDelaySlider.Value;
-        int lineDelay = (int)LineDelaySlider.Value;
         int countdown = (int)CountdownSlider.Value;
-
         cts = new CancellationTokenSource();
         var token = cts.Token;
         ResultText.Visibility = Visibility.Collapsed;
-        bool stopped = false;
+        string result = "Stopped";
 
         try
         {
@@ -202,35 +276,9 @@ public partial class MainWindow : Window
                 CountdownNumber.Text = i.ToString();
                 await Task.Delay(1000, token);
             }
-
-            SetPhase(Phase.Typing);
-            TypingProgress.Maximum = chars.Length;
-            TypingProgress.Value = 0;
-            ProgressText.Text = $"0 / {chars.Length}";
-
-            var progress = new Progress<int>(n =>
-            {
-                TypingProgress.Value = n;
-                ProgressText.Text = $"{n} / {chars.Length}";
-            });
-            IProgress<int> report = progress;
-
-            await Task.Run(() =>
-            {
-                for (int i = 0; i < chars.Length; i++)
-                {
-                    if (token.IsCancellationRequested) return;
-                    KeySender.Type(chars[i]);
-                    if (i % 4 == 0 || i == chars.Length - 1) report.Report(i + 1);
-                    Thread.Sleep(chars[i] == '\n' ? lineDelay : keyDelay);
-                }
-            });
-            stopped = token.IsCancellationRequested;
+            result = repeat ? await RepeatAsync(SelectedKey, token) : await TypeAsync(chars, token);
         }
-        catch (OperationCanceledException)
-        {
-            stopped = true;
-        }
+        catch (OperationCanceledException) { /* cancelled during the countdown */ }
         finally
         {
             cts.Dispose();
@@ -238,7 +286,77 @@ public partial class MainWindow : Window
             SetPhase(Phase.Idle);
         }
 
-        ResultText.Text = stopped ? "Stopped" : $"✓ Done, {chars.Length} characters typed";
+        ResultText.Text = result;
         ResultText.Visibility = Visibility.Visible;
+    }
+
+    async Task<string> TypeAsync(char[] chars, CancellationToken token)
+    {
+        int keyDelay = (int)KeyDelaySlider.Value, lineDelay = (int)LineDelaySlider.Value;
+        double estimate = chars.Sum(c => KeySender.Cost(c, keyDelay, lineDelay));
+
+        TypingTitle.Text = "Typing…";
+        TypingProgress.IsIndeterminate = false;
+        TypingProgress.Maximum = chars.Length;
+        IProgress<(int Typed, double LeftMs)> report = new Progress<(int Typed, double LeftMs)>(p =>
+        {
+            TypingProgress.Value = p.Typed;
+            ProgressText.Text = $"{p.Typed} / {chars.Length} · {TimeText(p.LeftMs / 1000)} left";
+        });
+        report.Report((0, estimate));
+        SetPhase(Phase.Typing);
+
+        int typed = await Task.Run(() =>
+        {
+            var clock = Stopwatch.StartNew();
+            double expected = 0;
+            for (int i = 0; i < chars.Length; i++)
+            {
+                if (token.IsCancellationRequested) return i;
+                KeySender.Type(chars[i]);
+                token.WaitHandle.WaitOne(chars[i] == '\n' ? lineDelay : keyDelay); // Stop ends the wait early
+                expected += KeySender.Cost(chars[i], keyDelay, lineDelay);
+                if (i % 4 == 0 || i == chars.Length - 1)
+                {
+                    // Correct the estimate by how fast it has really been going.
+                    double pace = clock.ElapsedMilliseconds > 1000 ? clock.ElapsedMilliseconds / expected : 1;
+                    report.Report((i + 1, Math.Max(0, (estimate - expected) * pace)));
+                }
+            }
+            return chars.Length;
+        });
+        return typed < chars.Length
+            ? $"Stopped after {typed} of {chars.Length} characters"
+            : $"✓ Done, {typed} characters typed";
+    }
+
+    async Task<string> RepeatAsync(RepeatKey key, CancellationToken token)
+    {
+        int every = (int)RepeatEverySlider.Value;
+        var limit = TimeSpan.FromMinutes(RepeatMinutesSlider.Value);
+
+        TypingTitle.Text = $"Pressing {key.Name}";
+        TypingProgress.IsIndeterminate = true;
+        IProgress<(int Presses, double Left)> report = new Progress<(int Presses, double Left)>(p =>
+            ProgressText.Text = $"{p.Presses} times · stops in {TimeText(p.Left)}");
+        report.Report((0, limit.TotalSeconds));
+        SetPhase(Phase.Typing);
+
+        var (presses, finished) = await Task.Run(() =>
+        {
+            var clock = Stopwatch.StartNew();
+            int n = 0;
+            while (!token.IsCancellationRequested && clock.Elapsed < limit)
+            {
+                // Never press keys into KVM Typer itself: Space or Enter would click its own buttons.
+                if (!Dispatcher.Invoke(() => IsActive)) { KeySender.Press(key); n++; }
+                report.Report((n, Math.Max(0, (limit - clock.Elapsed).TotalSeconds)));
+                token.WaitHandle.WaitOne(every);
+            }
+            return (n, !token.IsCancellationRequested);
+        });
+        TypingProgress.IsIndeterminate = false;
+        string times = presses == 1 ? "once" : $"{presses} times";
+        return finished ? $"✓ Done, pressed {key.Name} {times}" : $"Stopped after pressing {key.Name} {times}";
     }
 }

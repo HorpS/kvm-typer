@@ -10,6 +10,10 @@ public class Settings
     public double LineDelay { get; set; } = 300;
     public double Countdown { get; set; } = 5;
     public bool FinalEnter { get; set; } = true;
+    public bool RepeatMode { get; set; }
+    public string RepeatKey { get; set; } = "Del";
+    public double RepeatEvery { get; set; } = 300;
+    public double RepeatMinutes { get; set; } = 5;
     public bool Pinned { get; set; }
     public bool ShowSettings { get; set; } = true;
 

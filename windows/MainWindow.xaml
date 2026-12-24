@@ -1,7 +1,7 @@
 <Window x:Class="KVMTyper.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="KVM Typer" Width="520" Height="680" MinWidth="420" MinHeight="560"
+        Title="KVM Typer" Width="520" Height="720" MinWidth="420" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         Foreground="{DynamicResource TextFillColorPrimaryBrush}"
@@ -198,6 +198,7 @@
     <Grid x:Name="Root" Margin="20,36,20,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*" MinHeight="120"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -230,8 +231,28 @@
             </ToggleButton>
         </Grid>
 
+        <!-- Mode: type text, or repeat one key -->
+        <UniformGrid Grid.Row="1" x:Name="ModePanel" Columns="2" HorizontalAlignment="Center" Width="260" Margin="0,0,0,12">
+            <RadioButton x:Name="TextModeButton" GroupName="Mode" Style="{StaticResource Pill}" Margin="0,0,3,0"
+                         Content="Type text" Checked="Mode_Checked"/>
+            <RadioButton x:Name="KeyModeButton" GroupName="Mode" Style="{StaticResource Pill}" Margin="3,0,0,0"
+                         Content="Repeat a key" Checked="Mode_Checked"/>
+        </UniformGrid>
+
+        <!-- Key to repeat -->
+        <Border x:Name="KeyCard" Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,12" Visibility="Collapsed">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,0,10"
+                           Text="Pressed again and again until you click Stop. Handy for catching a boot menu or BIOS setup while a server restarts."/>
+                <!-- Filled in code, one button per key -->
+                <UniformGrid x:Name="KeyGrid" DockPanel.Dock="Top" Columns="6" Margin="-3,0"/>
+                <TextBlock x:Name="KeyHint" DockPanel.Dock="Top" Style="{StaticResource Dim}" Margin="0,10,0,0"
+                           TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+
         <!-- Text -->
-        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12">
+        <Border x:Name="TextCard" Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,12">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*"/>
@@ -271,7 +292,7 @@
         </Border>
 
         <!-- Settings -->
-        <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,16">
+        <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,0,0,16">
             <StackPanel>
                 <Button Style="{StaticResource Bare}" Click="SettingsHeader_Click">
                     <Grid>
@@ -303,15 +324,25 @@
                         <RowDefinition Height="34"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Text="Key delay" Style="{StaticResource Dim}" FontSize="13"/>
+                    <TextBlock x:Name="KeyDelayLabel" Text="Key delay" Style="{StaticResource Dim}" FontSize="13"/>
                     <Slider x:Name="KeyDelaySlider" Grid.Column="1" Minimum="0" Maximum="200" TickFrequency="5"
                             IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="Slider_Changed"/>
                     <TextBlock x:Name="KeyDelayText" Grid.Column="2" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right"/>
 
-                    <TextBlock Grid.Row="1" Text="After Enter" Style="{StaticResource Dim}" FontSize="13"/>
+                    <TextBlock x:Name="LineDelayLabel" Grid.Row="1" Text="After Enter" Style="{StaticResource Dim}" FontSize="13"/>
                     <Slider x:Name="LineDelaySlider" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="3000" TickFrequency="50"
                             IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="Slider_Changed"/>
                     <TextBlock x:Name="LineDelayText" Grid.Row="1" Grid.Column="2" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                    <TextBlock x:Name="RepeatEveryLabel" Text="Press every" Style="{StaticResource Dim}" FontSize="13"/>
+                    <Slider x:Name="RepeatEverySlider" Grid.Column="1" Minimum="100" Maximum="2000" TickFrequency="50"
+                            IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="Slider_Changed"/>
+                    <TextBlock x:Name="RepeatEveryText" Grid.Column="2" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+
+                    <TextBlock x:Name="RepeatMinutesLabel" Grid.Row="1" Text="Stop after" Style="{StaticResource Dim}" FontSize="13"/>
+                    <Slider x:Name="RepeatMinutesSlider" Grid.Row="1" Grid.Column="1" Minimum="1" Maximum="30" TickFrequency="1"
+                            IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="Slider_Changed"/>
+                    <TextBlock x:Name="RepeatMinutesText" Grid.Row="1" Grid.Column="2" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right"/>
 
                     <TextBlock Grid.Row="2" Text="Countdown" Style="{StaticResource Dim}" FontSize="13"/>
                     <Slider x:Name="CountdownSlider" Grid.Row="2" Grid.Column="1" Minimum="1" Maximum="15" TickFrequency="1"
@@ -320,13 +351,13 @@
 
                     <CheckBox x:Name="FinalEnterBox" Grid.Row="3" Grid.ColumnSpan="3" Margin="0,8,0,2" FontSize="13"
                               Style="{StaticResource ToggleSwitch}"
-                              Content="Press Enter after the last line"/>
+                              Content="Press Enter after the last line" Click="FinalEnter_Click"/>
                 </Grid>
             </StackPanel>
         </Border>
 
         <!-- Action area -->
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="4">
             <StackPanel x:Name="IdlePanel">
                 <TextBlock x:Name="ResultText" Style="{StaticResource Dim}" HorizontalAlignment="Center"
                            Margin="0,0,0,8" Visibility="Collapsed"/>
@@ -348,7 +379,7 @@
                     </Grid>
                     <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                         <TextBlock Text="Click into the KVM window" FontWeight="SemiBold"/>
-                        <TextBlock Text="Typing starts when the timer ends" Style="{StaticResource Dim}"/>
+                        <TextBlock x:Name="CountdownHint" Text="Typing starts when the timer ends" Style="{StaticResource Dim}"/>
                     </StackPanel>
                     <Button Grid.Column="2" Style="{StaticResource Pill}" Content="Cancel" VerticalAlignment="Center" Click="Stop_Click"/>
                 </Grid>
@@ -362,7 +393,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <Grid>
-                            <TextBlock Text="Typing…" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="TypingTitle" Text="Typing…" FontWeight="SemiBold"/>
                             <TextBlock x:Name="ProgressText" Style="{StaticResource Dim}" HorizontalAlignment="Right"/>
                         </Grid>
                         <ProgressBar x:Name="TypingProgress" Height="4" Margin="0,8,0,0"/>
