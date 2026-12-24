@@ -227,11 +227,11 @@
                 </StackPanel>
             </Border>
             <ToggleButton x:Name="ModeButton" AutomationProperties.Name="Repeat a key" Grid.Column="2" Style="{StaticResource Pill}" Width="32" Height="32" Padding="0"
-                          Margin="0,0,6,0" VerticalAlignment="Bottom" Click="ModeButton_Click">
+                          Margin="0,0,6,0" VerticalAlignment="Bottom" Checked="ModeButton_Toggled" Unchecked="ModeButton_Toggled">
                 <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE8EE;"/>
             </ToggleButton>
             <ToggleButton x:Name="PinButton" AutomationProperties.Name="Keep above other windows" Grid.Column="3" Style="{StaticResource Pill}" Width="32" Height="32" Padding="0"
-                          VerticalAlignment="Bottom" Click="PinButton_Click">
+                          VerticalAlignment="Bottom" Checked="PinButton_Toggled" Unchecked="PinButton_Toggled">
                 <TextBlock x:Name="PinGlyph" FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE718;"/>
             </ToggleButton>
         </Grid>

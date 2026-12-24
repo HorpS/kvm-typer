@@ -82,7 +82,7 @@ public partial class MainWindow : Window
         }
         else if (ctrl && e.Key == Key.R && cts == null)
         {
-            ModeButton.IsChecked = !RepeatMode; UpdateMode(); e.Handled = true;
+            ModeButton.IsChecked = !RepeatMode; e.Handled = true;
         }
         else if (e.Key == Key.Escape && cts != null)
         {
@@ -92,7 +92,7 @@ public partial class MainWindow : Window
 
     // ---- Pin on top ----
 
-    void PinButton_Click(object sender, RoutedEventArgs e) => SetPinned(PinButton.IsChecked == true);
+    void PinButton_Toggled(object sender, RoutedEventArgs e) => SetPinned(PinButton.IsChecked == true);
 
     void SetPinned(bool pinned)
     {
@@ -127,7 +127,7 @@ public partial class MainWindow : Window
         }
     }
 
-    void ModeButton_Click(object sender, RoutedEventArgs e) => UpdateMode();
+    void ModeButton_Toggled(object sender, RoutedEventArgs e) => UpdateMode();
 
     void UpdateMode()
     {
