@@ -13,7 +13,7 @@ public partial class MainWindow : Window
 {
     readonly Settings settings = Settings.Load();
     CancellationTokenSource? cts;
-    HotKey? stopKey, nextKey;
+    HotKey? stopKey, nextKey, quickKey;
     readonly SnippetStore snippets = new();
     bool ready;
 
@@ -26,6 +26,8 @@ public partial class MainWindow : Window
         CountdownSlider.Value = settings.Countdown;
         FinalEnterBox.IsChecked = settings.FinalEnter;
         LineByLineBox.IsChecked = settings.LineByLine;
+        CheckLinesBox.IsChecked = settings.CheckLines;
+        KeySender.UseLayout(settings.Layout);
         RepeatEverySlider.Value = settings.RepeatEvery;
         RepeatMinutesSlider.Value = settings.RepeatMinutes;
         AddKeyButtons();
@@ -46,6 +48,8 @@ public partial class MainWindow : Window
             var handle = new WindowInteropHelper(this).Handle;
             stopKey = new HotKey(handle, 1, () => cts?.Cancel());
             nextKey = new HotKey(handle, 2, nextRequested.Set);
+            quickKey = new HotKey(handle, 3, TypeClipboard);
+            UpdateQuickKey();
         };
         UserPreferenceChangedEventHandler onTheme = (_, e) =>
         {
@@ -158,7 +162,7 @@ public partial class MainWindow : Window
         var text = RepeatMode ? Visibility.Collapsed : Visibility.Visible;
         var repeat = RepeatMode ? Visibility.Visible : Visibility.Collapsed;
         foreach (UIElement el in new UIElement[] { TextCard, KeyDelayLabel, KeyDelaySlider, KeyDelayText,
-                                                   LineDelayLabel, LineDelaySlider, LineDelayText, FinalEnterBox, LineByLineBox })
+                                                   LineDelayLabel, LineDelaySlider, LineDelayText, FinalEnterBox, CheckLinesBox, LineByLineBox })
             el.Visibility = text;
         foreach (UIElement el in new UIElement[] { KeyCard, RepeatEveryLabel, RepeatEverySlider, RepeatEveryText,
                                                    RepeatMinutesLabel, RepeatMinutesSlider, RepeatMinutesText })
@@ -261,6 +265,14 @@ public partial class MainWindow : Window
         menu.Items.Add(insert);
         menu.Items.Add(Item("Press keys written like {F2}", () => SetSpecialKeys(!settings.SpecialKeys), on: settings.SpecialKeys));
         menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Copy text from the console…", CopyFromScreen));
+        var keyboard = Item("Server keyboard");
+        keyboard.Items.Add(Item("Same as this PC", () => SetLayout(""), on: settings.Layout == ""));
+        keyboard.Items.Add(new Separator());
+        foreach (var layout in Layout.All) keyboard.Items.Add(Item(layout.Name, () => SetLayout(layout.Id), on: settings.Layout == layout.Id));
+        menu.Items.Add(keyboard);
+        menu.Items.Add(Item("Type the clipboard with Ctrl+Alt+V", () => { settings.QuickType = !settings.QuickType; UpdateQuickKey(); }, on: settings.QuickType));
+        menu.Items.Add(new Separator());
         menu.Items.Add(Item("Hide text", () => SetHidden(!hidden), on: hidden));
         menu.IsOpen = true;
     }
@@ -278,6 +290,77 @@ public partial class MainWindow : Window
         Input.SelectedText = key;
         Input.Select(Input.SelectionStart + key.Length, 0);
         Input.Focus();
+    }
+
+    void SetLayout(string id)
+    {
+        settings.Layout = id;
+        KeySender.UseLayout(id);
+        ForgetUnfinished();
+    }
+
+    void UpdateQuickKey()
+    {
+        quickKey?.Disable();
+        if (settings.QuickType && quickKey?.Enable('V', HotKey.Control | HotKey.Alt) == false) ShowResult("Ctrl+Alt+V is already used by another app");
+    }
+
+    // ---- Reading the screen ----
+
+    /// Lets the user draw a box on the screen and shows the text in it.
+    async void CopyFromScreen()
+    {
+        if (cts != null || !CanRead()) return;
+        Hide(); // out of the way of the console
+        List<string>? rows = null;
+        try
+        {
+            await Task.Delay(350);
+            if (ScreenText.OfScreens() is { } screens && SelectWindow.Pick(screens) is { } picked)
+                // Small console letters are read better when they're larger.
+                rows = await Task.Run(() => ScreenText.Read(picked.Resized(picked.Width < 3000 ? 2 : 1)));
+        }
+        finally { Show(); Activate(); }
+        if (rows == null) return; // cancelled
+        if (rows.Count == 0) ShowResult("No text found there");
+        else CopiedWindow.Show(this, string.Join(Environment.NewLine, rows));
+    }
+
+    bool CanRead()
+    {
+        if (ScreenText.Available) return true;
+        MessageBox.Show(this, "Windows has no text recognition for your language yet. Add English under Settings → Time & language → Language & region, then try again.", "KVM Typer");
+        return false;
+    }
+
+    void CheckLines_Click(object sender, RoutedEventArgs e)
+    {
+        if (CheckLinesBox.IsChecked == true && !CanRead()) CheckLinesBox.IsChecked = false;
+    }
+
+    /// Compares the line just typed with what the KVM window shows. Returns null if it looks right.
+    static LineCheck.Result? CheckLine(string line, IntPtr target, CancellationToken token)
+    {
+        var clock = Stopwatch.StartNew();
+        var worst = LineCheck.Result.NotFound;
+        // The console can be a moment behind, so look again before raising the alarm.
+        while (!token.IsCancellationRequested)
+        {
+            if (ScreenText.OfWindow(target) is { } picture)
+            {
+                worst = LineCheck.Result.NotFound;
+                foreach (double size in new[] { 2, 1, 1.5, 3 })
+                {
+                    if (token.IsCancellationRequested) return null;
+                    var result = LineCheck.Compare(line, ScreenText.Read(size == 1 ? picture : picture.Resized(size)));
+                    if (result == LineCheck.Result.Same) return null;
+                    if (result == LineCheck.Result.Different) worst = result;
+                }
+            }
+            if (clock.ElapsedMilliseconds > 2000) return worst;
+            token.WaitHandle.WaitOne(200);
+        }
+        return null;
     }
 
     void Use(Snippet snippet)
@@ -396,6 +479,7 @@ public partial class MainWindow : Window
         settings.Countdown = CountdownSlider.Value;
         settings.FinalEnter = FinalEnterBox.IsChecked == true;
         settings.LineByLine = LineByLineBox.IsChecked == true;
+        settings.CheckLines = CheckLinesBox.IsChecked == true;
         settings.RepeatEvery = RepeatEverySlider.Value;
         settings.RepeatMinutes = RepeatMinutesSlider.Value;
         settings.Save();
@@ -514,15 +598,39 @@ public partial class MainWindow : Window
 
     async void Start(StartAt at)
     {
-        if (cts != null) return;
         bool repeat = RepeatMode;
         bool resume = unfinished != null && at != StartAt.Beginning;
         Step[] steps = resume ? unfinished!.Steps : Prepared();
         int first = !resume ? 0 : at == StartAt.WhereStopped ? unfinished!.Next : unfinished!.LineStart;
         if (!repeat && steps.Length == 0) return;
+        await Run((int)CountdownSlider.Value, "click into the KVM window during the countdown",
+            (target, token) => repeat ? RepeatAsync(SelectedKey, target, token) : TypeAsync(steps, first, target, token));
+    }
 
+    /// The shortcut: types the clipboard into the window in front, without a countdown.
+    /// It doesn't press Enter at the end, because the text hasn't been looked at here.
+    async void TypeClipboard()
+    {
+        if (cts != null) return;
+        string text = "";
+        try { text = Clipboard.GetText(); } catch (System.Runtime.InteropServices.COMException) { /* another app is holding it */ }
+        var steps = Step.For(text, settings.SpecialKeys, finalEnter: false);
+        if (steps.Length == 0) { ShowResult("The clipboard has no text"); return; }
+        ModeButton.IsChecked = false;
+        await Run(0, "click into the KVM window first", (target, token) => TypeAsync(steps, 0, target, token));
+    }
+
+    void ShowResult(string text)
+    {
+        ResultText.Text = text;
+        ResultText.Visibility = Visibility.Visible;
+    }
+
+    /// Runs the countdown and then `work`, for the window that is in front by then.
+    async Task Run(int countdown, string hint, Func<IntPtr, CancellationToken, Task<string>> work)
+    {
+        if (cts != null) return;
         SaveSettings();
-        int countdown = (int)CountdownSlider.Value;
         cts = new CancellationTokenSource();
         var token = cts.Token;
         ResultText.Visibility = Visibility.Collapsed;
@@ -532,15 +640,14 @@ public partial class MainWindow : Window
 
         try
         {
-            SetPhase(Phase.Countdown);
+            if (countdown > 0) SetPhase(Phase.Countdown);
             for (int i = countdown; i > 0; i--)
             {
                 CountdownNumber.Text = i.ToString();
                 await Task.Delay(1000, token);
             }
             var target = TargetWindow.InFront();
-            result = target == IntPtr.Zero ? "Not started: click into the KVM window during the countdown"
-                : repeat ? await RepeatAsync(SelectedKey, target, token) : await TypeAsync(steps, first, target, token);
+            result = target == IntPtr.Zero ? "Not started: " + hint : await work(target, token);
         }
         catch (OperationCanceledException) { /* cancelled during the countdown */ }
         finally
@@ -552,15 +659,13 @@ public partial class MainWindow : Window
             SetPhase(Phase.Idle);
             UpdateStartButton();
         }
-
-        ResultText.Text = result;
-        ResultText.Visibility = Visibility.Visible;
+        ShowResult(result);
     }
 
     async Task<string> TypeAsync(Step[] steps, int first, IntPtr target, CancellationToken token)
     {
         int keyDelay = (int)KeyDelaySlider.Value, lineDelay = (int)LineDelaySlider.Value;
-        bool lineByLine = LineByLineBox.IsChecked == true;
+        bool lineByLine = LineByLineBox.IsChecked == true, check = CheckLinesBox.IsChecked == true && ScreenText.Available;
         double estimate = steps.Skip(first).Sum(s => s.Cost(keyDelay, lineDelay));
         int lines = steps[^1].Line;
 
@@ -583,6 +688,12 @@ public partial class MainWindow : Window
             for (int i = first; i < steps.Length; i++)
             {
                 var step = steps[i];
+                if (check && step.IsEnter && Step.TypedLine(steps, i) is { } typed)
+                {
+                    clock.Stop();
+                    if (CheckLine(typed, target, token) is { } problem && WaitForNext(target, step.Line, token, problem) is string stopped) return (i, stopped);
+                    if (token.IsCancellationRequested) return (i, "");
+                }
                 if (TargetWindow.InFront() != target || CapsLock.IsOn) clock.Stop(); // a pause doesn't count for the time left
                 if (WaitUntilSafe(target, true, token) is string stop) return (i, stop);
                 clock.Start();
@@ -610,11 +721,15 @@ public partial class MainWindow : Window
                     clock.Start();
                 }
             }
-            return (steps.Length, "");
+            // Without Enter at the end, the last line is still waiting to be looked at.
+            bool differs = check && !steps[^1].IsEnter && Step.TypedLine(steps, steps.Length) is { } last
+                && CheckLine(last, target, token) == LineCheck.Result.Different;
+            return (steps.Length, differs ? $"Line {lines} looks different on screen. Check it before pressing Enter" : "");
         });
         unfinished = sent > 0 && sent < steps.Length ? new Unfinished(steps, sent) : null;
         return sent < steps.Length
             ? $"Stopped in line {steps[sent].Line} of {lines}{reason}"
+            : reason != "" ? reason
             : $"✓ Done, {(lines == 1 ? "1 line" : $"{lines} lines")} typed";
     }
 
@@ -623,7 +738,7 @@ public partial class MainWindow : Window
         // The stop key would react to our own Esc.
         bool ownEsc = step.Key!.Code == SpecialKeys.Escape;
         if (ownEsc) Dispatcher.Invoke(() => stopKey?.Disable());
-        KeySender.Press(step.Key.Code, step.Key.Extended, step.Modifiers!);
+        KeySender.Press(step.Key, step.Modifiers!);
         if (ownEsc)
         {
             Thread.Sleep(80);
@@ -663,13 +778,20 @@ public partial class MainWindow : Window
 
     /// Waits after a finished line until the user goes on. The keys only work while the KVM window
     /// is in front, so they stay free in every other window. Returns why to stop, or null to go on.
-    string? WaitForNext(IntPtr target, int line, CancellationToken token)
+    string? WaitForNext(IntPtr target, int line, CancellationToken token, LineCheck.Result? problem = null)
     {
         nextRequested.Reset();
         comingBack = false;
         Dispatcher.Invoke(() =>
         {
-            LineDoneTitle.Text = $"Line {line} done";
+            LineDoneTitle.Text = problem switch { null => $"Line {line} done", LineCheck.Result.Different => $"Line {line} looks different", _ => $"Can't see line {line}" };
+            LineDoneHint.Text = problem switch { null => "Check it, then Ctrl+Enter", LineCheck.Result.Different => "Check it on the screen", _ => "Normal for a password" };
+            NextButton.Content = problem == null ? "Next line" : "Press Enter";
+            if (problem != null)
+            {
+                System.Media.SystemSounds.Exclamation.Play();
+                TargetWindow.Flash(new WindowInteropHelper(this).Handle);
+            }
             SetPhase(Phase.LineDone);
             EnableStopKey(false);
         });
@@ -732,7 +854,7 @@ public partial class MainWindow : Window
             {
                 if (WaitUntilSafe(target, false, token, () => clock.Elapsed >= limit) is string stop)
                     return (n, clock.Elapsed >= limit, stop);
-                KeySender.Press(key.Code, key.Extended);
+                KeySender.Press(new SpecialKeys.Key(key.Code, key.Extended));
                 n++;
                 report.Report((n, Math.Max(0, (limit - clock.Elapsed).TotalSeconds)));
                 token.WaitHandle.WaitOne(every);

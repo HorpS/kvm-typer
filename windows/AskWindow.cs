@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -5,42 +6,62 @@ using System.Windows.Media;
 
 namespace KVMTyper;
 
-/// A small dialog with one text box per question.
-class AskWindow : Window
+/// A small dialog with an OK button and a Cancel button.
+abstract class DialogWindow : Window
 {
-    readonly Dictionary<string, TextBox> boxes = [];
+    protected readonly StackPanel Panel = new() { Margin = new Thickness(20) };
+    protected readonly Button Ok = new() { IsDefault = true, MinWidth = 90 };
 
-    AskWindow(Window owner, string title, string? note, string[] questions, string ok, bool required)
+    protected DialogWindow(Window owner, string title, double width, string ok)
     {
         Owner = owner;
         Topmost = owner.Topmost;
         Title = title;
-        Width = 400;
+        Width = width;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         FontSize = 14;
+        Content = Panel;
+        Ok.Content = ok;
+        Ok.Click += (_, _) => DialogResult = true;
+    }
 
-        var okButton = new Button { Content = ok, IsDefault = true, MinWidth = 90, IsEnabled = !required };
-        okButton.Click += (_, _) => DialogResult = true;
-        var panel = new StackPanel { Margin = new Thickness(20) };
-        if (note != null) panel.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14), Opacity = 0.8, FontSize = 13 });
+    protected void AddNote(string text) => Panel.Children.Add(new TextBlock
+    {
+        Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14), Opacity = 0.8, FontSize = 13,
+    });
+
+    protected void AddButtons()
+    {
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) });
+        buttons.Children.Add(Ok);
+        Panel.Children.Add(buttons);
+    }
+}
+
+/// A dialog with one text box per question.
+class AskWindow : DialogWindow
+{
+    readonly Dictionary<string, TextBox> boxes = [];
+
+    AskWindow(Window owner, string title, string? note, string[] questions, string ok, bool required) : base(owner, title, 400, ok)
+    {
+        Ok.IsEnabled = !required;
+        if (note != null) AddNote(note);
         foreach (var question in questions)
         {
             var box = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
             AutomationProperties.SetName(box, question);
-            if (required) box.TextChanged += (_, _) => okButton.IsEnabled = boxes.Values.All(b => b.Text.Trim().Length > 0);
+            if (required) box.TextChanged += (_, _) => Ok.IsEnabled = boxes.Values.All(b => b.Text.Trim().Length > 0);
             boxes[question] = box;
-            panel.Children.Add(new TextBlock { Text = question, FontSize = 13 });
-            panel.Children.Add(box);
+            Panel.Children.Add(new TextBlock { Text = question, FontSize = 13 });
+            Panel.Children.Add(box);
         }
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-        buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) });
-        buttons.Children.Add(okButton);
-        panel.Children.Add(buttons);
-        Content = panel;
+        AddButtons();
         Loaded += (_, _) => boxes.Values.First().Focus();
     }
 
@@ -50,4 +71,25 @@ class AskWindow : Window
         var window = new AskWindow(owner, title, note, questions, ok, required);
         return window.ShowDialog() == true ? window.boxes.ToDictionary(b => b.Key, b => b.Value.Text) : null;
     }
+}
+
+/// The text found on the screen, to look over before copying it.
+class CopiedWindow : DialogWindow
+{
+    CopiedWindow(Window owner, string text) : base(owner, "Text from the console", 520, "Copy")
+    {
+        var box = new TextBox
+        {
+            Text = text, AcceptsReturn = true, Height = 200, Margin = new Thickness(0, 0, 0, 12),
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        AutomationProperties.SetName(box, "Text from the console");
+        Panel.Children.Add(box);
+        AddNote("Look it over first: 0 and O, 1 and l, and small symbols are easy to mix up.");
+        AddButtons();
+        Ok.Click += (_, _) => { try { Clipboard.SetText(box.Text); } catch (COMException) { /* another app is holding the clipboard */ } };
+    }
+
+    public static void Show(Window owner, string text) => new CopiedWindow(owner, text).ShowDialog();
 }

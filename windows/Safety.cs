@@ -36,6 +36,12 @@ static class TargetWindow
     [DllImport("user32.dll")]
     static extern bool SetForegroundWindow(IntPtr window);
 
+    [DllImport("user32.dll")]
+    static extern bool FlashWindow(IntPtr window, bool on);
+
+    /// Blinks KVM Typer's own button in the taskbar.
+    public static void Flash(IntPtr window) => FlashWindow(window, true);
+
     /// Brings the window back to the front.
     public static void Activate(IntPtr window) => SetForegroundWindow(window);
 }
@@ -68,7 +74,7 @@ static class CapsLock
 /// A key that KVM Typer reacts to in any window. It is only taken while it's needed.
 class HotKey
 {
-    public const uint Control = 0x0002, Shift = 0x0004;
+    public const uint Alt = 0x0001, Control = 0x0002, Shift = 0x0004;
     const uint NoRepeat = 0x4000;
     const int WM_HOTKEY = 0x0312;
 

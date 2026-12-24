@@ -9,7 +9,6 @@ static class KeySender
     const uint INPUT_KEYBOARD = 1;
     const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     const uint KEYEVENTF_KEYUP = 0x0002;
-    const ushort VK_SHIFT = 0x10, VK_RETURN = 0x0D, VK_TAB = 0x09;
 
     [StructLayout(LayoutKind.Sequential)]
     struct INPUT { public uint type; public InputUnion U; }
@@ -50,63 +49,74 @@ static class KeySender
         return s;
     }
 
-    /// True for characters that can be typed with the current layout without Ctrl/Alt.
-    public static bool CanType(char c)
+    static Dictionary<char, Layout.Stroke>? strokes;
+
+    /// Types for a server with this keyboard; an empty name means the same one as this PC.
+    public static void UseLayout(string id) => strokes = Layout.All.FirstOrDefault(l => l.Id == id)?.Strokes();
+
+    /// How a character is typed: the key, what to hold down, and whether it's an accent key that needs Space after it.
+    public record Stroke(SpecialKeys.Key Key, ushort[] Modifiers, bool Dead = false);
+
+    /// Null if the keyboard has no key for the character.
+    public static Stroke? Find(char c)
     {
-        if (c == '\n' || c == '\t') return true;
-        if (c < 32 || c > 126) return false;
+        if (strokes != null)
+        {
+            if (!strokes.TryGetValue(c, out var s)) return null;
+            // The key at that place on this PC's keyboard, as if it was pressed by hand.
+            var key = new SpecialKeys.Key((ushort)MapVirtualKeyW(s.Scan, 3), Scan: s.Scan);
+            return new(key, (s.Shift, s.AltGr) switch
+            {
+                (true, true) => [SpecialKeys.Shift, SpecialKeys.AltGr],
+                (true, false) => [SpecialKeys.Shift],
+                (false, true) => [SpecialKeys.AltGr],
+                _ => [],
+            }, s.Dead);
+        }
+        if (c == '\n') return new(new(0x0D), []);
+        if (c == '\t') return new(new(0x09), []);
+        if (c < 32 || c > 126) return null;
         short ks = VkKeyScanW(c);
-        if (ks == -1) return false;
-        int mods = (ks >> 8) & 0xFF;
-        return (mods & ~1) == 0; // Shift only
+        int modifiers = (ks >> 8) & 0xFF;
+        if (ks == -1 || (modifiers & ~1) != 0) return null; // Shift only
+        return new(new((ushort)(ks & 0xFF)), modifiers == 1 ? [SpecialKeys.Shift] : []);
     }
 
-    static void Send(ushort vk, bool up, bool extended = false)
+    public static bool CanType(char c) => Find(c) != null;
+
+    static void Send(SpecialKeys.Key key, bool up)
     {
         var input = new INPUT { type = INPUT_KEYBOARD };
         input.U.ki = new KEYBDINPUT
         {
-            wVk = vk,
-            wScan = (ushort)MapVirtualKeyW(vk, 0),
-            dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0),
+            wVk = key.Code,
+            wScan = key.Scan != 0 ? key.Scan : (ushort)MapVirtualKeyW(key.Code, 0),
+            dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (key.Extended ? KEYEVENTF_EXTENDEDKEY : 0),
         };
         SendInput(1, [input], Marshal.SizeOf<INPUT>());
     }
 
+    /// AltGr is the right Alt key, which has the same scan code as the left one.
+    static void SendModifier(ushort code, bool up) =>
+        Send(code == SpecialKeys.AltGr ? new(code, true, 0x38) : new(code), up);
+
     public static void Type(char c)
     {
-        ushort vk; bool shift = false;
-        if (c == '\n') vk = VK_RETURN;
-        else if (c == '\t') vk = VK_TAB;
-        else
-        {
-            short ks = VkKeyScanW(c);
-            if (ks == -1) return;
-            vk = (ushort)(ks & 0xFF);
-            shift = ((ks >> 8) & 1) != 0;
-        }
-        if (shift) { Send(VK_SHIFT, false); Thread.Sleep(5); }
-        Send(vk, false);
-        Thread.Sleep(5);
-        Send(vk, true);
-        if (shift) { Thread.Sleep(5); Send(VK_SHIFT, true); }
-    }
-
-    /// The key for a character, and whether it needs Shift.
-    public static (ushort Code, bool Shift) KeyFor(char c)
-    {
-        short ks = VkKeyScanW(c);
-        return ((ushort)(ks & 0xFF), ((ks >> 8) & 1) != 0);
+        if (Find(c) is not { } stroke) return;
+        Press(stroke.Key, 5, 5, stroke.Modifiers);
+        if (stroke.Dead) { Thread.Sleep(10); Press(new(0x20), 5, 5); }
     }
 
     /// Presses one key, held long enough for a booting server to notice.
-    public static void Press(ushort code, bool extended, params ushort[] modifiers)
+    public static void Press(SpecialKeys.Key key, params ushort[] modifiers) => Press(key, 50, 10, modifiers);
+
+    static void Press(SpecialKeys.Key key, int hold, int between, params ushort[] modifiers)
     {
-        foreach (var m in modifiers) { Send(m, false); Thread.Sleep(10); }
-        Send(code, false, extended);
-        Thread.Sleep(50);
-        Send(code, true, extended);
-        foreach (var m in modifiers.Reverse()) { Thread.Sleep(10); Send(m, true); }
+        foreach (var m in modifiers) { SendModifier(m, false); Thread.Sleep(between); }
+        Send(key, false);
+        Thread.Sleep(hold);
+        Send(key, true);
+        foreach (var m in modifiers.Reverse()) { Thread.Sleep(between); SendModifier(m, true); }
     }
 
     public static double PressCost(int modifiers, int keyDelay) => Slept(50) + Slept(10) * 2 * modifiers + Slept(keyDelay);
@@ -114,8 +124,9 @@ static class KeySender
     /// Roughly how long typing one character takes, in milliseconds.
     public static double Cost(char c, int keyDelay, int lineDelay)
     {
-        bool shift = c >= ' ' && ((VkKeyScanW(c) >> 8) & 1) != 0;
-        return Slept(5) * (shift ? 3 : 1) + Slept(c == '\n' ? lineDelay : keyDelay);
+        var stroke = Find(c);
+        return Slept(5) * (1 + 2 * (stroke?.Modifiers.Length ?? 0)) + (stroke?.Dead == true ? Slept(10) + Slept(5) : 0)
+            + Slept(c == '\n' ? lineDelay : keyDelay);
     }
 
     /// Windows rounds short waits up to its ~15.6 ms clock tick.

@@ -33,14 +33,27 @@ record Step(int Line, char Char = '\0', SpecialKeys.Key? Key = null, ushort[]? M
         }
         return [.. steps];
     }
+
+    /// The text typed in the line that ends at `end`, if it can be compared with the screen:
+    /// special keys and Tab change the line in ways that can't be foreseen.
+    public static string? TypedLine(Step[] steps, int end)
+    {
+        if (end <= 0) return null;
+        int first = end;
+        while (first > 0 && steps[first - 1].Line == steps[end - 1].Line) first--;
+        var own = steps[first..end];
+        if (own.Any(s => s.Key != null || s.Char == '\t')) return null;
+        string line = string.Concat(own.Where(s => !s.IsSpecial).Select(s => s.Char));
+        return LineCheck.CanCheck(line) ? line : null;
+    }
 }
 
 static class SpecialKeys
 {
     /// Extended marks the keys that would otherwise arrive as numeric keypad keys.
-    public record Key(ushort Code, bool Extended = false);
+    public record Key(ushort Code, bool Extended = false, ushort Scan = 0);
 
-    public const ushort Shift = 0x10, Ctrl = 0x11, Alt = 0x12, Escape = 0x1B;
+    public const ushort Shift = 0x10, Ctrl = 0x11, Alt = 0x12, AltGr = 0xA5, Escape = 0x1B;
 
     static readonly Dictionary<string, ushort> ModifierCodes = new() { ["CTRL"] = Ctrl, ["ALT"] = Alt, ["SHIFT"] = Shift };
 
@@ -107,10 +120,9 @@ static class SpecialKeys
         if (!Keys.TryGetValue(last, out var key))
         {
             // A single letter, digit or symbol only makes sense together with Ctrl, Alt or Shift.
-            if (modifiers.Count == 0 || last.Length != 1 || !KeySender.CanType(last[0])) return null;
-            var (code, shift) = KeySender.KeyFor(char.ToLowerInvariant(last[0]));
-            if (shift && !modifiers.Contains(Shift)) modifiers.Add(Shift);
-            key = new Key(code);
+            if (modifiers.Count == 0 || last.Length != 1 || KeySender.Find(char.ToLowerInvariant(last[0])) is not { Dead: false } stroke) return null;
+            modifiers.AddRange(stroke.Modifiers.Except(modifiers).ToArray());
+            key = stroke.Key;
         }
         return [.. Enumerable.Repeat(new Step(line, Key: key, Modifiers: [.. modifiers]), number)];
     }
