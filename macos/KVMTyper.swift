@@ -150,10 +150,16 @@ struct TargetWindow {
         return NSWorkspace.shared.frontmostApplication?.processIdentifier
     }
 
+    /// Set to false for the rest of a run when an app is too slow to answer, so typing doesn't slow down with it.
+    static var askAccessibility = true
+
     private static func element(_ parent: AXUIElement, _ attribute: String) -> AXUIElement? {
+        guard askAccessibility else { return nil }
         var value: AnyObject?
-        guard AXUIElementCopyAttributeValue(parent, attribute as CFString, &value) == .success, let value,
-              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let asked = Date()
+        let answer = AXUIElementCopyAttributeValue(parent, attribute as CFString, &value)
+        if answer != .success && Date().timeIntervalSince(asked) > 0.1 { askAccessibility = false }
+        guard answer == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
     }
 
@@ -309,6 +315,7 @@ final class Typer: ObservableObject {
                 pause(1)
             }
             let result: Phase
+            TargetWindow.askAccessibility = true
             if cancelled { result = .stopped("Stopped") }
             else if let target = TargetWindow.inFront() { result = work(target) }
             else { result = .stopped("Not started: click into the KVM window during the countdown") }
