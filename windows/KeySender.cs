@@ -92,13 +92,24 @@ static class KeySender
         if (shift) { Thread.Sleep(5); Send(VK_SHIFT, true); }
     }
 
-    /// Presses one key, held long enough for a booting server to notice.
-    public static void Press(RepeatKey key)
+    /// The key for a character, and whether it needs Shift.
+    public static (ushort Code, bool Shift) KeyFor(char c)
     {
-        Send(key.Code, false, key.Extended);
-        Thread.Sleep(50);
-        Send(key.Code, true, key.Extended);
+        short ks = VkKeyScanW(c);
+        return ((ushort)(ks & 0xFF), ((ks >> 8) & 1) != 0);
     }
+
+    /// Presses one key, held long enough for a booting server to notice.
+    public static void Press(ushort code, bool extended, params ushort[] modifiers)
+    {
+        foreach (var m in modifiers) { Send(m, false); Thread.Sleep(10); }
+        Send(code, false, extended);
+        Thread.Sleep(50);
+        Send(code, true, extended);
+        foreach (var m in modifiers.Reverse()) { Thread.Sleep(10); Send(m, true); }
+    }
+
+    public static double PressCost(int modifiers, int keyDelay) => Slept(50) + Slept(10) * 2 * modifiers + Slept(keyDelay);
 
     /// Roughly how long typing one character takes, in milliseconds.
     public static double Cost(char c, int keyDelay, int lineDelay)

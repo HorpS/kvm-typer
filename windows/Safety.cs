@@ -32,6 +32,12 @@ static class TargetWindow
     }
 
     public static bool Exists(IntPtr window) => IsWindow(window);
+
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr window);
+
+    /// Brings the window back to the front.
+    public static void Activate(IntPtr window) => SetForegroundWindow(window);
 }
 
 /// What the user is doing with their own mouse and keyboard.
@@ -59,11 +65,11 @@ static class CapsLock
     public static bool IsOn => (GetKeyState(0x14) & 1) != 0;
 }
 
-/// A key that stops KVM Typer from any window. It is only taken while keys are being sent,
-/// and it is a single key on purpose: holding Ctrl or Alt would mix into the typed text.
-class StopKey
+/// A key that KVM Typer reacts to in any window. It is only taken while it's needed.
+class HotKey
 {
-    const uint MOD_SHIFT = 0x0004, MOD_NOREPEAT = 0x4000;
+    public const uint Control = 0x0002, Shift = 0x0004;
+    const uint NoRepeat = 0x4000;
     const int WM_HOTKEY = 0x0312;
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -73,29 +79,31 @@ class StopKey
     static extern bool UnregisterHotKey(IntPtr window, int id);
 
     readonly IntPtr window;
+    readonly int id;
+    int registered;
 
-    public StopKey(IntPtr window, Action pressed)
+    public HotKey(IntPtr window, int id, Action pressed)
     {
         this.window = window;
-        HwndSource.FromHwnd(window).AddHook((IntPtr _, int message, IntPtr _, IntPtr _, ref bool handled) =>
+        this.id = id * 10;
+        HwndSource.FromHwnd(window).AddHook((IntPtr _, int message, IntPtr which, IntPtr _, ref bool handled) =>
         {
-            if (message == WM_HOTKEY) { pressed(); handled = true; }
+            if (message == WM_HOTKEY && (int)which / 10 == id) { pressed(); handled = true; }
             return IntPtr.Zero;
         });
     }
 
     /// Returns false if another app already uses the key.
-    public bool Enable(uint key)
+    public bool Enable(uint key, params uint[] modifiers)
     {
         Disable();
-        // Also with Shift, which KVM Typer itself holds for a moment while typing capitals.
-        bool plain = RegisterHotKey(window, 1, MOD_NOREPEAT, key);
-        return RegisterHotKey(window, 2, MOD_NOREPEAT | MOD_SHIFT, key) && plain;
+        bool works = true;
+        foreach (uint modifier in modifiers) works &= RegisterHotKey(window, id + registered++, NoRepeat | modifier, key);
+        return works;
     }
 
     public void Disable()
     {
-        UnregisterHotKey(window, 1);
-        UnregisterHotKey(window, 2);
+        while (registered > 0) UnregisterHotKey(window, id + --registered);
     }
 }

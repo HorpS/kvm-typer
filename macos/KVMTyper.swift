@@ -841,6 +841,7 @@ struct ContentView: View {
                     }
                     moreMenu
                     Button { typer.pasteFromClipboard() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                        .keyboardShortcut(typer.hidden ? KeyboardShortcut("v", modifiers: .command) : nil)   // the dots can't take a paste themselves
                     Button { typer.text = "" } label: { Image(systemName: "xmark") }
                         .help("Clear")
                         .disabled(typer.text.isEmpty)
