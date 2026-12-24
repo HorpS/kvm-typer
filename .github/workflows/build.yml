@@ -42,7 +42,7 @@ jobs:
           path: out/KVM-Typer-Windows.exe
 
   macos:
-    runs-on: macos-26
+    runs-on: macos-26-intel   # Apple Silicon machines are often fully booked; the app is built for both anyway
     steps:
       - uses: actions/checkout@v4
 
