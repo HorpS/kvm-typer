@@ -317,8 +317,11 @@ public partial class MainWindow : Window
         {
             await Task.Delay(350);
             if (ScreenText.OfScreens() is { } screens && SelectWindow.Pick(screens) is { } picked)
-                // Small console letters are read better when they're larger.
-                rows = await Task.Run(() => ScreenText.Read(picked.Resized(picked.Width < 3000 ? 2 : 1)));
+                // Recognition can skip words, and skips other ones in another size, so the fullest result counts.
+                rows = await Task.Run(() => new[] { 2, 1, 1.5, 3 }
+                    .Where(size => size == 1 || picked.Width * size < 6000)
+                    .Select(size => ScreenText.Read(size == 1 ? picked : picked.Resized(size)))
+                    .MaxBy(found => found.Sum(row => row.Count(char.IsLetterOrDigit))));
         }
         finally { Show(); Activate(); }
         if (rows == null) return; // cancelled
