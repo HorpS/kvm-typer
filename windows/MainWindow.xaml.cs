@@ -323,7 +323,14 @@ public partial class MainWindow : Window
         finally { Show(); Activate(); }
         if (rows == null) return; // cancelled
         if (rows.Count == 0) ShowResult("No text found there");
-        else CopiedWindow.Show(this, string.Join(Environment.NewLine, rows));
+        else
+        {
+            string text = string.Join(Environment.NewLine, rows);
+            // A zero with a stroke is read as ø, which only Danish and Norwegian servers really show.
+            bool nordic = settings.Layout is "dk" or "no" ||
+                (settings.Layout == "" && System.Globalization.CultureInfo.CurrentCulture.TwoLetterISOLanguageName is "da" or "nb" or "nn" or "no");
+            CopiedWindow.Show(this, nordic ? text : text.Replace('ø', '0').Replace('Ø', '0'));
+        }
     }
 
     bool CanRead()

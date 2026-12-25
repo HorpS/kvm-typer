@@ -325,9 +325,10 @@ final class Typer: ObservableObject {
         return phase == .typing || phase == .repeating || reading
     }
 
+    private var accessReset = false
+
     init() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        trusted = AXIsProcessTrustedWithOptions(opts)
+        trusted = askForAccess()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let self else { return }
             let t = AXIsProcessTrusted(), caps = CapsLock.isOn, sees = Screen.allowed
@@ -340,8 +341,27 @@ final class Typer: ObservableObject {
         if checkLines && canSeeScreen { prepareToSee() }
     }
 
+    /// macOS asks the user, and puts KVM Typer in the list.
+    @discardableResult private func askForAccess() -> Bool {
+        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    }
+
+    /// The switch can be on and still do nothing: macOS ties it to the signature of the copy it was turned on for,
+    /// such as version 1.1. Only removing that entry helps, so it's done once before the user gets there.
     func openSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        let open = { [self] in
+            askForAccess()
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        }
+        guard !accessReset, let id = Bundle.main.bundleIdentifier else { return open() }
+        accessReset = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let tool = Process()
+            tool.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            tool.arguments = ["reset", "Accessibility", id]
+            if !AXIsProcessTrusted(), (try? tool.run()) != nil { tool.waitUntilExit() }
+            DispatchQueue.main.async(execute: open)
+        }
     }
 
     func openScreenSettings() {
@@ -382,11 +402,14 @@ final class Typer: ObservableObject {
         guard canSeeScreen else { wantsScreen = true; return Screen.ask() }
         reading = true
         NSApp.hide(nil)   // out of the way of the console
+        let nordic = ["dk", "no"].contains(layoutID)
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             Thread.sleep(forTimeInterval: 0.4)
             let picture = Screen.selectedPicture()
             DispatchQueue.main.async { NSApp.unhide(nil); NSApp.activate() }
-            let text = picture.map { Screen.text(in: $0).joined(separator: "\n") }
+            var text = picture.map { Screen.text(in: $0).joined(separator: "\n") }
+            // A zero with a stroke is read as ø, which only Danish and Norwegian servers really show.
+            if !nordic { text = text?.replacing("ø", with: "0").replacing("Ø", with: "0") }
             DispatchQueue.main.async {
                 self.reading = false
                 guard let text else { return }   // cancelled
@@ -825,7 +848,7 @@ struct ContentView: View {
             VStack(spacing: 14) {
                 header
                 if !typer.trusted {
-                    permissionBanner("Accessibility access needed", "Turn on KVM Typer in Privacy & Security → Accessibility.", typer.openSettings)
+                    permissionBanner("Accessibility access needed", "Turn on KVM Typer in Privacy & Security → Accessibility. Already on? Click the button, then turn it on again.", typer.openSettings)
                 } else if !typer.canSeeScreen && (typer.checkLines || typer.wantsScreen) {
                     permissionBanner("Screen Recording access needed", "Turn on KVM Typer in Privacy & Security → Screen Recording, then open it again.", typer.openScreenSettings)
                 }

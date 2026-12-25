@@ -156,7 +156,7 @@ If your console runs in a browser, stay on its tab: KVM Typer can tell windows a
 - **Screen Recording access needed (Mac):** checking lines and copying text need to see the console. Turn on KVM Typer in **System Settings → Privacy & Security → Screen & System Audio Recording**, then quit and reopen the app. macOS may ask you to confirm this again from time to time.
 - **Windows has no text recognition for your language:** add English under **Settings → Time & language → Language & region**.
 - **Nothing is typed (Windows):** if the KVM viewer runs as administrator, right-click KVM Typer and choose **Run as administrator**.
-- **Nothing is typed (Mac):** check the Accessibility switch for KVM Typer in System Settings, then quit and reopen the app.
+- **It asks for Accessibility access although the switch is on (Mac):** the switch still belongs to an older version. Click **Open Settings** in KVM Typer, then turn the switch on again. If that doesn't help, select KVM Typer in that list, remove it with **−**, and reopen the app.
 
 > **Be careful where you click during the countdown.** The text goes into whichever window is in front when it ends. If that's a terminal on your own computer, the commands run there.
 
