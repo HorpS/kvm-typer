@@ -1052,13 +1052,7 @@ struct ContentView: View {
         .fixedSize()
         .help("Snippets, special keys, copy text from the console")
         .accessibilityLabel("More")
-        .alert("Save as snippet", isPresented: $snippets.naming) {
-            TextField("Name", text: $snippets.newName)
-            Button("Save") { snippets.add(snippets.newName, typer.text) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Write a part that changes in capitals, like {IP}, and KVM Typer asks for it each time.\n\nSnippets are saved as plain text on this Mac, so don't put passwords in them.")
-        }
+        .sheet(isPresented: $snippets.naming) { NameSnippetView(store: snippets, text: typer.text) }
         .alert("Delete \u{201C}\(snippets.deleting?.name ?? "")\u{201D}?", isPresented: Binding(get: { snippets.deleting != nil }, set: { if !$0 { snippets.deleting = nil } }), presenting: snippets.deleting) { snippet in
             Button("Delete", role: .destructive) { snippets.delete(snippet) }
             Button("Cancel", role: .cancel) {}

@@ -70,6 +70,30 @@ final class SnippetStore: ObservableObject {
     }
 }
 
+/// Asks for the name of a new snippet.
+struct NameSnippetView: View {
+    @ObservedObject var store: SnippetStore
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Save as snippet").font(.headline)
+            TextField("Name", text: $store.newName).textFieldStyle(.roundedBorder)
+            Text("Write a part that changes in capitals, like {IP}, and KVM Typer asks for it each time.\n\nSnippets are saved as plain text on this Mac, so don't put passwords in them.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { store.naming = false }.keyboardShortcut(.cancelAction)
+                Button("Save") { store.naming = false; store.add(store.newName, text) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(store.newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+    }
+}
+
 /// Asks for the blanks of a snippet.
 struct FillBlanksView: View {
     let snippet: Snippet
