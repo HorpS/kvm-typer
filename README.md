@@ -86,7 +86,7 @@ Slow consoles sometimes drop a key. Turn on **Check each line before pressing En
 
 ### Copy text out of the console
 
-Choose **⋯ → Copy text from the console**, then drag a box around the text. KVM Typer reads it and shows it to you, so you can correct it before copying. `0` and `O`, or `1` and `l`, are easy to mix up, so compare serial numbers and keys with the screen.
+Choose **⋯ → Copy text from the console**, then drag a box around the text, with a little space on each side. KVM Typer reads it and shows it to you, so you can correct it before copying. `0` and `O`, or `1` and `l`, are easy to mix up, so compare serial numbers and keys with the screen.
 
 ### Type the clipboard from anywhere
 
