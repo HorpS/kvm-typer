@@ -34,16 +34,21 @@ static class LineCheck
             .Where(c => c != '\0')];
         if (want.Length == 0 || screen.Length == 0) return Result.NotFound;
 
+        // The same letter twice in a row may be a key that came twice; other extra letters are misread symbols.
+        bool Twice(int k) => (k > 0 && screen[k - 1] == screen[k]) || (k + 1 < screen.Length && screen[k + 1] == screen[k]);
         // The number of changes between `want` and the part of the screen that ends at each position.
         double[] costs = new double[screen.Length + 1], ends = new double[screen.Length + 1];
         for (int i = 1; i <= want.Length; i++)
         {
             ends[0] = i;
             for (int j = 1; j <= screen.Length; j++)
+            {
+                char seen = screen[j - 1];
                 ends[j] = Math.Min(Math.Min(
-                    costs[j - 1] + (want[i - 1] == screen[j - 1] || screen[j - 1] == '?' ? 0 : 1),
-                    costs[j] + 1),                                          // a key that got lost
-                    ends[j - 1] + (screen[j - 1] is '1' or '?' ? 0.1 : 1)); // often a misread | or cursor
+                    costs[j - 1] + (want[i - 1] == seen || seen == '?' ? 0 : i == 1 ? 1 : 0.6), // one letter may be misread
+                    costs[j] + 1),                                                              // a key that got lost
+                    ends[j - 1] + (seen is '1' or '?' ? 0.1 : Twice(j - 1) ? 1 : 0.6));
+            }
             (costs, ends) = (ends, costs);
         }
         // The line just typed is the lowest one that resembles it; an earlier copy doesn't count.

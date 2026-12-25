@@ -31,14 +31,17 @@ enum LineCheck {
             key(c) ?? ("$§€£¢©®¥".contains(c) && !line.contains(c) ? "?" : nil)
         }
         guard !want.isEmpty, !screen.isEmpty else { return .notFound }
+        // The same letter twice in a row may be a key that came twice; other extra letters are misread symbols.
+        let twice = screen.indices.map { ($0 > 0 && screen[$0 - 1] == screen[$0]) || ($0 + 1 < screen.count && screen[$0 + 1] == screen[$0]) }
         // The number of changes between `want` and the part of the screen that ends at each position.
         var costs = Array(repeating: 0.0, count: screen.count + 1), ends = costs
         for i in 1...want.count {
             ends[0] = Double(i)
             for j in 1...screen.count {
-                ends[j] = min(costs[j - 1] + (want[i - 1] == screen[j - 1] || screen[j - 1] == "?" ? 0 : 1),
-                              costs[j] + 1,                                     // a key that got lost
-                              ends[j - 1] + ("1?".contains(screen[j - 1]) ? 0.1 : 1))   // often a misread | or cursor
+                let seen = screen[j - 1]
+                ends[j] = min(costs[j - 1] + (want[i - 1] == seen || seen == "?" ? 0 : i == 1 ? 1 : 0.6),   // one letter may be misread
+                              costs[j] + 1,                                                              // a key that got lost
+                              ends[j - 1] + ("1?".contains(seen) ? 0.1 : twice[j - 1] ? 1 : 0.6))
             }
             swap(&costs, &ends)
         }

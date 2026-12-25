@@ -80,7 +80,7 @@ Turn on **Wait after each line** in Settings. After every command KVM Typer wait
 
 Slow consoles sometimes drop a key. Turn on **Check each line before pressing Enter** in Settings, and KVM Typer compares every line with what the console shows. If letters, digits or slashes are missing, it stops *before* pressing Enter, so a damaged command never runs. Look at the line, then press **Ctrl+Enter** (Mac: **⌘ Return**) to go on, or **Esc** to stop and fix it.
 
-- It reads the screen the way a person would, so now and then it stops at a line that is fine. Other symbols, like `-` or `|`, and upper or lower case aren't checked.
+- It reads the screen the way a person would, so now and then it stops at a line that is fine, or misses a lost key. Other symbols, like `-` or `|`, and upper or lower case aren't checked.
 - At a password prompt it says **Can't see line …**, because consoles don't show passwords.
 - Very short lines, and lines with Tab or special keys, aren't checked.
 
