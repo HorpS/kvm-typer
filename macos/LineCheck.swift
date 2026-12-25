@@ -39,7 +39,8 @@ enum LineCheck {
             ends[0] = Double(i)
             for j in 1...screen.count {
                 let seen = screen[j - 1]
-                ends[j] = min(costs[j - 1] + (want[i - 1] == seen || seen == "?" ? 0 : i == 1 ? 1 : 0.6),   // one letter may be misread
+                let same = want[i - 1] == seen || seen == "?" || (want[i - 1] == "o" && seen == "e")   // a zero with a stroke looks like e
+                ends[j] = min(costs[j - 1] + (same ? 0 : i == 1 ? 1 : 0.6),                                // one letter may be misread
                               costs[j] + 1,                                                              // a key that got lost
                               ends[j - 1] + ("1?".contains(seen) ? 0.1 : twice[j - 1] ? 1 : 0.6))
             }

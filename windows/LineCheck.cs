@@ -44,9 +44,10 @@ static class LineCheck
             for (int j = 1; j <= screen.Length; j++)
             {
                 char seen = screen[j - 1];
+                bool same = want[i - 1] == seen || seen == '?' || (want[i - 1] == 'o' && seen == 'e'); // a zero with a stroke looks like e
                 ends[j] = Math.Min(Math.Min(
-                    costs[j - 1] + (want[i - 1] == seen || seen == '?' ? 0 : i == 1 ? 1 : 0.6), // one letter may be misread
-                    costs[j] + 1),                                                              // a key that got lost
+                    costs[j - 1] + (same ? 0 : i == 1 ? 1 : 0.6),   // one letter may be misread
+                    costs[j] + 1),                                  // a key that got lost
                     ends[j - 1] + (seen is '1' or '?' ? 0.1 : Twice(j - 1) ? 1 : 0.6));
             }
             (costs, ends) = (ends, costs);

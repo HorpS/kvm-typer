@@ -99,6 +99,7 @@ It doesn't press Enter at the end, so you can look at the command and press Ente
 KVM Typer has to know which keyboard the *server* is set to, or symbols like `/`, `-` and `|` come out wrong. Choose it under **⋯ → Server keyboard**: English (US or UK), Belgian, Danish, French, German, Italian, Norwegian, Portuguese, Spanish, Swedish, Finnish or Swiss German.
 
 - BIOS screens and boot menus almost always use English (US), whatever the server is set to later.
+- On Windows servers with a French or Spanish keyboard, `~` (and on French also `` ` ``) is an accent key: a space right after it disappears, and `` `a `` turns into `à`. Check such lines before you press Enter.
 - For Linux servers without accent keys, choose **German (no dead keys)**.
 - Some console viewers translate the keyboard themselves. If the symbols are still wrong, set your own computer and the viewer to English (US) and try again.
 
