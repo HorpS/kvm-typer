@@ -29,7 +29,7 @@ enum Keys {
     private static func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
         guard let ev = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else { return }
         ev.flags = flags
-        ev.post(tap: .cghidEventTap)
+        ev.post(tap: Access.chosenAppsOnly ? .cgSessionEventTap : .cghidEventTap)
     }
 
     /// Returns false, without typing, if `interrupted` becomes true before the key goes down.
@@ -102,6 +102,29 @@ func timeText(_ seconds: Double) -> String {
     let s = max(1, Int(seconds.rounded(.up)))
     if s < 60 { return "\(s) s" }
     return s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s"
+}
+
+// MARK: - Permission
+
+/// The macOS permission to press keys in other apps. Apple has renamed it twice.
+enum Access {
+    /// From macOS 27.3 it can be given for chosen apps only, which is all KVM Typer needs.
+    static let perApp = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+
+    /// macOS then drops keys sent the usual way, and only lets those through that are sent to the login session.
+    static var chosenAppsOnly: Bool { perApp && !CGPreflightPostEventAccess() }
+
+    static var place: String {
+        if #available(macOS 27, *) { return "Device Control and Data Access" }
+        return "Accessibility"
+    }
+
+    /// False if macOS would silently drop every key meant for this app. With "Ask First", this makes macOS ask.
+    static func allows(_ pid: pid_t) -> Bool {
+        guard chosenAppsOnly else { return true }
+        var value: AnyObject?
+        return AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXRoleAttribute as CFString, &value) != .apiDisabled
+    }
 }
 
 // MARK: - Safety
@@ -349,6 +372,11 @@ final class Typer: ObservableObject {
     /// The switch can be on and still do nothing: macOS ties it to the signature of the copy it was turned on for,
     /// such as version 1.1. Only removing that entry helps, so it's done once before the user gets there.
     func openSettings() {
+        // There, the entry can be the user's own list of apps, so it isn't touched. No link leads to the exact page.
+        if Access.perApp {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")!)
+            return
+        }
         let open = { [self] in
             askForAccess()
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -477,8 +505,13 @@ final class Typer: ObservableObject {
             TargetWindow.askAccessibility = true
             if cancelled { result = .stopped("Stopped") }
             else if let target = TargetWindow.inFront() {
-                DispatchQueue.main.async { self.target = target }
-                result = work(target)
+                if Access.allows(target.pid) {
+                    DispatchQueue.main.async { self.target = target }
+                    result = work(target)
+                } else {
+                    let app = NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? "this app"
+                    result = .stopped("Not started: allow KVM Typer to control \(app) first")
+                }
             }
             else { result = .stopped(now ? "Not started: click into the KVM window first" : "Not started: click into the KVM window during the countdown") }
             DispatchQueue.main.async {
@@ -848,7 +881,9 @@ struct ContentView: View {
             VStack(spacing: 14) {
                 header
                 if !typer.trusted {
-                    permissionBanner("Accessibility access needed", "Turn on KVM Typer in Privacy & Security → Accessibility. Already on? Click the button, then turn it on again.", typer.openSettings)
+                    permissionBanner("Permission to press keys needed", Access.perApp
+                        ? "In Privacy & Security → System & App Protection Override, click + and add KVM Typer. Then click Choose Apps and pick only the app that shows your console."
+                        : "Turn on KVM Typer in Privacy & Security → \(Access.place). Already on? Click the button, then turn it on again.", typer.openSettings)
                 } else if !typer.canSeeScreen && (typer.checkLines || typer.wantsScreen) {
                     permissionBanner("Screen Recording access needed", "Turn on KVM Typer in Privacy & Security → Screen Recording, then open it again.", typer.openScreenSettings)
                 }
