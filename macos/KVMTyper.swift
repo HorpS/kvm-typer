@@ -307,6 +307,7 @@ final class Typer: ObservableObject {
     @Published var nextKeyWorks = false
     @Published var waiting = false          // during {WAIT 5}
     @Published var unfinished: Unfinished?
+    @Published var blockedApp: String?      // macOS doesn't let KVM Typer press keys in this app yet
 
     /// What was left when typing stopped, so it can go on from there.
     struct Unfinished {
@@ -374,6 +375,7 @@ final class Typer: ObservableObject {
     func openSettings() {
         // There, the entry can be the user's own list of apps, so it isn't touched. No link leads to the exact page.
         if Access.perApp {
+            CGRequestPostEventAccess()   // so that System Settings can suggest KVM Typer
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")!)
             return
         }
@@ -490,6 +492,7 @@ final class Typer: ObservableObject {
     private func run(now: Bool = false, _ work: @escaping (TargetWindow) -> Phase) {
         let cd = now ? 0 : Int(countdown)
         cancelled = false
+        blockedApp = nil
         enableStopKey()
         phase = now ? .typing : .countdown(cd)
         // Keeps macOS from slowing the app down while another window is in front.
@@ -510,7 +513,8 @@ final class Typer: ObservableObject {
                     result = work(target)
                 } else {
                     let app = NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? "this app"
-                    result = .stopped("Not started: allow KVM Typer to control \(app) first")
+                    DispatchQueue.main.async { self.blockedApp = app }
+                    result = .stopped("Not started: \(app) isn't allowed yet")
                 }
             }
             else { result = .stopped(now ? "Not started: click into the KVM window first" : "Not started: click into the KVM window during the countdown") }
@@ -880,15 +884,26 @@ struct ContentView: View {
         GlassEffectContainer(spacing: 12) {
             VStack(spacing: 14) {
                 header
-                if !typer.trusted {
-                    permissionBanner("Permission to press keys needed", Access.perApp
-                        ? "In Privacy & Security → System & App Protection Override, click + and add KVM Typer. Then click Choose Apps and pick only the app that shows your console."
-                        : "Turn on KVM Typer in Privacy & Security → \(Access.place). Already on? Click the button, then turn it on again.", typer.openSettings)
+                if needsGuide {
+                    permissionGuide("Let KVM Typer press keys", [
+                        "Click **Open Settings** and choose **System & App Protection Override**.",
+                        "Click **+** and choose **KVM Typer**. If it isn't listed, pick it from your Applications folder.",
+                        "Click the blue **Choose Apps** button.",
+                        "Pick only the apps that show your consoles, and set them to **At Any Time** (or **Always**).",
+                    ], note: "Avoid **Override System Protections**. It would also open up your photos, mail and messages, which KVM Typer doesn't need. It's only a last resort for a console that can't be picked, such as some Java ones.")
+                } else if let app = typer.blockedApp {
+                    permissionGuide("macOS doesn't let KVM Typer type into \(app)", [
+                        "If macOS just asked about it, allow it and start again.",
+                        "Otherwise click **Open Settings** and choose **System & App Protection Override**.",
+                        "Click **ⓘ** next to KVM Typer, add **\(app)** and set it to **At Any Time** (or **Always**).",
+                    ])
+                } else if !typer.trusted {
+                    permissionBanner("Permission to press keys needed", "Turn on KVM Typer in Privacy & Security → \(Access.place). Already on? Click the button, then turn it on again.", typer.openSettings)
                 } else if !typer.canSeeScreen && (typer.checkLines || typer.wantsScreen) {
                     permissionBanner("Screen Recording access needed", "Turn on KVM Typer in Privacy & Security → Screen Recording, then open it again.", typer.openScreenSettings)
                 }
                 if typer.mode == .text { editor } else { keyPicker }
-                settings
+                if !needsGuide { settings }   // leaves room for the steps
                 actionArea
             }
         }
@@ -899,6 +914,7 @@ struct ContentView: View {
         .background(WindowLevelSetter(floating: pinned))
         .animation(.spring(duration: 0.4), value: typer.phase)
         .animation(.spring(duration: 0.4), value: typer.trusted)
+        .animation(.spring(duration: 0.4), value: typer.blockedApp)
         .animation(.spring(duration: 0.3), value: typer.mode)
     }
 
@@ -938,6 +954,31 @@ struct ContentView: View {
             .keyboardShortcut("p", modifiers: .command)
             .animation(.spring(duration: 0.3), value: pinned)
         }
+    }
+
+    /// macOS 27.3 and later don't ask by themselves, and steer people towards far more access than needed.
+    var needsGuide: Bool { Access.perApp && !typer.trusted }
+
+    func permissionGuide(_ title: String, _ steps: [String], note: String? = nil) -> some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.callout.weight(.semibold))
+                ForEach(Array(steps.enumerated()), id: \.offset) { number, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(number + 1)").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 12)
+                        Text(.init(step)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let note {
+                    Text(.init(note)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Spacer()
+                    Button("Open Settings", action: typer.openSettings).buttonStyle(.glass)
+                }
+            }
+        }
+        .transition(.opacity.combined(with: .scale(scale: 0.97)))
     }
 
     func permissionBanner(_ title: String, _ hint: String, _ open: @escaping () -> Void) -> some View {

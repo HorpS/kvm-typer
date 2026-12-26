@@ -34,7 +34,7 @@ Free and open source. Nothing to install besides the app itself. Need an older v
 2. Drag **KVM Typer** into your **Applications** folder and double-click it.
 3. macOS will say it **can't verify the app**. Click **Done**. Then open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to "KVM Typer was blocked". Confirm with your password. This appears because the app isn't signed with a paid Apple certificate, and only happens the first time.
 4. KVM Typer needs permission to press keys. Click **Open Settings** in the app, then, depending on your macOS version (**Apple menu → About This Mac**):
-   - **macOS 27.3 or later:** open **System & App Protection Override**, click **+** and add **KVM Typer**. Click the blue **Choose Apps** button and pick only the app that shows your console, such as your browser. Set it to **At Any Time** (it may be called **Always**). You don't need **Override System Protections** and its red warnings.
+   - **macOS 27.3 or later:** open **System & App Protection Override**, click **+** and add **KVM Typer**. Click the blue **Choose Apps** button and pick only the apps that show your consoles, such as your browser. Set them to **At Any Time** (it may be called **Always**). You don't need **Override System Protections** and its red warnings.
    - **macOS 27.0 to 27.2:** open **Device Control and Data Access** and turn on **KVM Typer**.
    - **macOS 26:** open **Accessibility** and turn on **KVM Typer**.
 
@@ -161,7 +161,7 @@ If your console runs in a browser, stay on its tab: KVM Typer can tell windows a
 - **Screen Recording access needed (Mac):** checking lines and copying text need to see the console. Turn on KVM Typer in **System Settings → Privacy & Security → Screen & System Audio Recording**, then quit and reopen the app. macOS may ask you to confirm this again from time to time.
 - **Windows has no text recognition for your language:** add English under **Settings → Time & language → Language & region**.
 - **Nothing is typed (Windows):** if the KVM viewer runs as administrator, right-click KVM Typer and choose **Run as administrator**.
-- **It says "allow KVM Typer to control …" (Mac, macOS 27.3 or later):** that app isn't on KVM Typer's list yet. Add it in **System Settings → Privacy & Security → System & App Protection Override**, or allow it if macOS asks, then start again. If your console's app can't be picked there, the only other way is **Override System Protections**, which gives KVM Typer much wider access than it needs.
+- **It says an app "isn't allowed yet" (Mac, macOS 27.3 or later):** that app isn't on KVM Typer's list. If macOS asks, allow it. Otherwise go to **System Settings → Privacy & Security → System & App Protection Override**, click **ⓘ** next to KVM Typer and add the app. Then start again. If your console's app can't be picked there, the only other way is **Override System Protections**, which gives KVM Typer much wider access than it needs.
 - **It asks for permission although the switch is on (Mac, before macOS 27.3):** the switch still belongs to an older version. Click **Open Settings** in KVM Typer, then turn the switch on again. If that doesn't help, select KVM Typer in that list, remove it with **−**, and reopen the app.
 
 > **Be careful where you click during the countdown.** The text goes into whichever window is in front when it ends. If that's a terminal on your own computer, the commands run there.
