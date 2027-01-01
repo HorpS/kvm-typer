@@ -2,6 +2,10 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 mkdir shots -Force | Out-Null
 (Get-CimInstance Win32_OperatingSystem).Caption; (Get-CimInstance Win32_VideoController).Name
 $k='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'; foreach($n in 'AppsUseLightTheme','SystemUsesLightTheme'){ Set-ItemProperty $k $n 0 -Type DWord }; Set-ItemProperty $k EnableTransparency 1 -Type DWord; Start-Sleep 2
+reg add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE' /v DisablePrivacyExperience /t REG_DWORD /d 1 /f | Out-Null
+Get-Process | ? MainWindowTitle | % { "open: $($_.Name) | $($_.MainWindowTitle)" }
+Get-Process WWAHost,CloudExperienceHost*,UserOOBEBroker,WebExperienceHost* -ErrorAction SilentlyContinue | % { "closing $($_.Name)"; $_ | Stop-Process -Force }; Start-Sleep 5
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 8 }
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 $app = Start-Process out\KVMTyper.exe -PassThru; Start-Sleep 20; $app.Refresh()
 $A=[Windows.Automation.AutomationElement]; $root=$A::FromHandle($app.MainWindowHandle)
