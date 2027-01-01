@@ -126,9 +126,15 @@ Write a key in capitals inside braces, and KVM Typer presses it instead of typin
 
 ### Snippets
 
-Save commands you use often with **⋯ → Save text as snippet**, and pick them from the same menu later. Write the parts that change in capitals, like `ip addr add {IP}/24 dev {INTERFACE}`, and KVM Typer asks for them each time.
+Keep your own list of commands you use often. Click the **bookmark** button next to **⋯**:
 
-Snippets are saved as plain text on your computer, so don't put passwords in them.
+- **Save text as snippet** saves what is in the text box. Later, pick it from the same menu to use it again.
+- **Edit snippet** changes its name or text, or deletes it.
+- **Export snippets** and **Import snippets** share the list with a colleague or another computer, also between Windows and Mac. Importing adds to your list and never replaces anything. Look over commands you got from someone else before you type them.
+
+Write the parts that change in capitals, like `ip addr add {IP}/24 dev {INTERFACE}`, and KVM Typer asks for them each time.
+
+Snippets are saved as plain text on your computer, and stay there when you update KVM Typer. Don't put passwords in them.
 
 ### Hide what you paste
 

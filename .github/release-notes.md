@@ -1,5 +1,6 @@
 ## What's new
 
+- **Snippets have their own button:** click the bookmark to save commands and use them again. You can now edit and rename them, and export your list to share it with a colleague. Write a part that changes like `{IP}`, and KVM Typer asks for it each time.
 - **Mac: works with macOS 27.3's new permission.** You can now allow KVM Typer for your console's app only, with **Choose Apps**. The full "System & App Protection Override" with its red warnings is no longer needed.
 - **Check for lost keys:** KVM Typer can compare each line with the screen and stop before pressing Enter if something is missing.
 - **Copy text out of the console:** drag a box around an error message or IP address and get it as text.
@@ -7,13 +8,12 @@
 - **Servers with another keyboard:** German, French, Spanish and ten more, under ⋯ → Server keyboard.
 - **Continue where it stopped:** after a stop, go on from the same spot, retype the interrupted line, or start over.
 - **Special keys in your text:** write `{F2}`, `{DOWN 3}`, `{CTRL+C}` or `{WAIT 5}` to get through installers and BIOS menus.
-- **Snippets:** save commands you use often, with blanks like `{IP}` that KVM Typer asks for.
 - **One line at a time:** waits after each command so you can check the result.
 - **Hide text:** shows dots instead of a password while you share your screen.
 - **Fixed:** "Press Enter after the last line" now also works when the pasted text doesn't end with a line break. **If you relied on the last command not being run, turn this setting off.**
 - **Mac: fixed** a permission switch that is on but does nothing after an update. Click **Open Settings** in KVM Typer, then turn it on again.
 
-The first two need permission to see the screen on a Mac. Everything is recognized on your own computer.
+Checking for lost keys and copying text need permission to see the screen on a Mac. Everything is recognized on your own computer.
 
 ## Download
 
