@@ -221,7 +221,7 @@ public partial class MainWindow : Window
     /// Everything that will actually be sent.
     Step[] Prepared() => Step.For(Input.Text, settings.SpecialKeys, FinalEnterBox.IsChecked == true);
 
-    // ---- The "more" menu: snippets, special keys, hidden text ----
+    // ---- The "more" menu: special keys, server keyboard, hidden text ----
 
     bool hidden;
 
@@ -235,27 +235,38 @@ public partial class MainWindow : Window
         UpdateTextInfo();
     }
 
+    static MenuItem Item(string text, Action? click = null, bool enabled = true, bool? on = null)
+    {
+        var item = new MenuItem { Header = text.Replace("_", "__"), IsEnabled = enabled };
+        if (on is bool check) { item.IsCheckable = true; item.IsChecked = check; }
+        if (click != null) item.Click += (_, _) => click();
+        return item;
+    }
+
+    static ContextMenu MenuAbove(Button button) =>
+        new() { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+
+    /// The user's own saved commands.
+    void Snippets_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = MenuAbove(SnippetsButton);
+        bool any = snippets.All.Count > 0;
+        if (!any) menu.Items.Add(Item("No snippets yet", enabled: false));
+        foreach (var snippet in snippets.All) menu.Items.Add(Item(snippet.Name, () => Use(snippet)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Save text as snippet…", SaveSnippet, Input.Text.Length > 0 && !hidden));
+        var edit = Item("Edit snippet", enabled: any);
+        foreach (var snippet in snippets.All) edit.Items.Add(Item(snippet.Name + "…", () => EditSnippet(snippet)));
+        menu.Items.Add(edit);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Import snippets…", ImportSnippets));
+        menu.Items.Add(Item("Export snippets…", ExportSnippets, any));
+        menu.IsOpen = true;
+    }
+
     void More_Click(object sender, RoutedEventArgs e)
     {
-        static MenuItem Item(string text, Action? click = null, bool enabled = true, bool? on = null)
-        {
-            var item = new MenuItem { Header = text.Replace("_", "__"), IsEnabled = enabled };
-            if (on is bool check) { item.IsCheckable = true; item.IsChecked = check; }
-            if (click != null) item.Click += (_, _) => click();
-            return item;
-        }
-
-        var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-        foreach (var snippet in snippets.All) menu.Items.Add(Item(snippet.Name, () => Use(snippet)));
-        if (snippets.All.Count > 0) menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Save text as snippet…", SaveSnippet, Input.Text.Length > 0 && !hidden));
-        if (snippets.All.Count > 0)
-        {
-            var delete = Item("Delete snippet");
-            foreach (var snippet in snippets.All) delete.Items.Add(Item(snippet.Name + "…", () => DeleteSnippet(snippet)));
-            menu.Items.Add(delete);
-        }
-        menu.Items.Add(new Separator());
+        var menu = MenuAbove(MoreButton);
         var insert = Item("Insert key", enabled: !hidden);
         foreach (var group in SpecialKeys.Menu)
         {
@@ -394,17 +405,41 @@ public partial class MainWindow : Window
         if (answer != null) Try(() => snippets.Add(answer["Name"].Trim(), KeySender.Normalize(Input.Text)));
     }
 
-    void DeleteSnippet(Snippet snippet)
+    void EditSnippet(Snippet snippet)
     {
-        if (MessageBox.Show(this, $"Delete “{snippet.Name}”? This can't be undone.", "Delete snippet",
-                MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK)
-            Try(() => snippets.Delete(snippet));
+        var window = new EditSnippetWindow(this, snippet);
+        if (window.ShowDialog() != true) return;
+        Try(() =>
+        {
+            if (window.Deleted) snippets.Delete(snippet);
+            else snippets.Replace(snippet, window.SnippetName, KeySender.Normalize(window.SnippetText));
+        });
     }
 
-    void Try(Action save)
+    const string SnippetFiles = "Snippets (*.json)|*.json";
+
+    void ExportSnippets()
     {
-        try { save(); }
-        catch (Exception e) { MessageBox.Show(this, "The snippets couldn't be saved: " + e.Message, "KVM Typer"); }
+        var dialog = new SaveFileDialog { FileName = "KVM Typer snippets.json", Filter = SnippetFiles };
+        if (dialog.ShowDialog(this) == true) Try(() => snippets.Export(dialog.FileName), "exported");
+    }
+
+    void ImportSnippets()
+    {
+        var dialog = new OpenFileDialog { Title = "Import snippets (they are added to yours)", Filter = SnippetFiles };
+        if (dialog.ShowDialog(this) != true) return;
+        Try(() =>
+        {
+            int? added = snippets.Import(dialog.FileName);
+            if (added == null) MessageBox.Show(this, "This file has no KVM Typer snippets in it.", "KVM Typer");
+            else ShowResult(added == 0 ? "No new snippets in this file" : $"Added {added} snippet{(added == 1 ? "" : "s")}");
+        }, "imported");
+    }
+
+    void Try(Action action, string what = "saved")
+    {
+        try { action(); }
+        catch (Exception e) { MessageBox.Show(this, $"The snippets couldn't be {what}: {e.Message}", "KVM Typer"); }
     }
 
     // ---- Going on after a stop ----
@@ -598,7 +633,7 @@ public partial class MainWindow : Window
         bool idle = p == Phase.Idle;
         Input.IsReadOnly = !idle;
         PasteButton.IsEnabled = idle;
-        MoreButton.IsEnabled = idle;
+        SnippetsButton.IsEnabled = MoreButton.IsEnabled = idle;
         ClearButton.IsEnabled = idle && Input.Text.Length > 0;
         SettingsGrid.IsEnabled = idle;
         ModeButton.IsEnabled = idle;

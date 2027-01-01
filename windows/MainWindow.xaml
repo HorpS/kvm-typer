@@ -276,6 +276,7 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="CountText" Text="0 lines · 0 characters" Style="{StaticResource Dim}"/>
                     <TextBlock x:Name="WarningText" Grid.Column="1" Style="{StaticResource Dim}" Margin="10,0"
@@ -285,17 +286,21 @@
                             ToolTip="Show the text" Click="ShowText_Click" Visibility="Collapsed">
                         <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xED1A;" VerticalAlignment="Center"/>
                     </Button>
-                    <Button x:Name="MoreButton" AutomationProperties.Name="More" Grid.Column="3" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
-                            ToolTip="Snippets, special keys, copy text from the console" Click="More_Click">
+                    <Button x:Name="SnippetsButton" AutomationProperties.Name="Snippets" Grid.Column="3" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
+                            ToolTip="Snippets: commands you saved" Click="Snippets_Click">
+                        <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE8A4;" VerticalAlignment="Center"/>
+                    </Button>
+                    <Button x:Name="MoreButton" AutomationProperties.Name="More" Grid.Column="4" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
+                            ToolTip="Special keys, server keyboard, copy text from the console" Click="More_Click">
                         <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE712;" VerticalAlignment="Center"/>
                     </Button>
-                    <Button x:Name="PasteButton" AutomationProperties.Name="Paste" Grid.Column="4" Style="{StaticResource Pill}" Click="Paste_Click">
+                    <Button x:Name="PasteButton" AutomationProperties.Name="Paste" Grid.Column="5" Style="{StaticResource Pill}" Click="Paste_Click">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE77F;" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/>
                             <TextBlock Text="Paste" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="ClearButton" AutomationProperties.Name="Clear" Grid.Column="5" Style="{StaticResource Pill}" Padding="10,5" Margin="6,0,0,0"
+                    <Button x:Name="ClearButton" AutomationProperties.Name="Clear" Grid.Column="6" Style="{StaticResource Pill}" Padding="10,5" Margin="6,0,0,0"
                             ToolTip="Clear" Click="Clear_Click">
                         <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE711;" VerticalAlignment="Center"/>
                     </Button>

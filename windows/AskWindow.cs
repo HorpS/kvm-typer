@@ -34,12 +34,16 @@ abstract class DialogWindow : Window
         Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14), Opacity = 0.8, FontSize = 13,
     });
 
-    protected void AddButtons()
+    /// `left` is an extra button on the other side.
+    protected void AddButtons(Button? left = null)
     {
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
         buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) });
         buttons.Children.Add(Ok);
-        Panel.Children.Add(buttons);
+        var row = new Grid();
+        if (left != null) { left.Margin = buttons.Margin; row.Children.Add(left); }
+        row.Children.Add(buttons);
+        Panel.Children.Add(row);
     }
 }
 
@@ -70,6 +74,43 @@ class AskWindow : DialogWindow
     {
         var window = new AskWindow(owner, title, note, questions, ok, required);
         return window.ShowDialog() == true ? window.boxes.ToDictionary(b => b.Key, b => b.Value.Text) : null;
+    }
+}
+
+/// Changes the name or text of a snippet, or deletes it.
+class EditSnippetWindow : DialogWindow
+{
+    readonly TextBox name, text;
+    public bool Deleted { get; private set; }
+    public string SnippetName => name.Text;
+    public string SnippetText => text.Text;
+
+    public EditSnippetWindow(Window owner, Snippet snippet) : base(owner, "Edit snippet", 460, "Save")
+    {
+        name = new TextBox { Text = snippet.Name, Margin = new Thickness(0, 0, 0, 12) };
+        text = new TextBox
+        {
+            Text = snippet.Text.ReplaceLineEndings(), AcceptsReturn = true, Height = 170, Margin = new Thickness(0, 0, 0, 12),
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        AutomationProperties.SetName(name, "Name");
+        AutomationProperties.SetName(text, "Text");
+        name.TextChanged += (_, _) => Ok.IsEnabled = name.Text.Trim().Length > 0 && text.Text.Length > 0;
+        text.TextChanged += (_, _) => Ok.IsEnabled = name.Text.Trim().Length > 0 && text.Text.Length > 0;
+        Panel.Children.Add(name);
+        Panel.Children.Add(text);
+
+        var delete = new Button { Content = "Delete…", HorizontalAlignment = HorizontalAlignment.Left };
+        delete.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this, $"Delete “{snippet.Name}”? This can't be undone.", "Delete snippet",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            Deleted = true;
+            DialogResult = true;
+        };
+        AddButtons(delete);
+        Loaded += (_, _) => { name.Focus(); name.SelectAll(); };
     }
 }
 

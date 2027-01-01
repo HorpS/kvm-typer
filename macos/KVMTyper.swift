@@ -1092,6 +1092,7 @@ struct ContentView: View {
                             .help("Show the text")
                             .accessibilityLabel("Show the text")
                     }
+                    snippetMenu
                     moreMenu
                     Button { typer.pasteFromClipboard() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
                         .keyboardShortcut(typer.hidden ? KeyboardShortcut("v", modifiers: .command) : nil)   // the dots can't take a paste themselves
@@ -1108,23 +1109,46 @@ struct ContentView: View {
         .layoutPriority(1)
     }
 
-    /// Snippets, special keys and hiding, out of the way until they're needed.
-    var moreMenu: some View {
+    /// The user's own saved commands.
+    var snippetMenu: some View {
         Menu {
-            Section("Snippets") {
+            Section(snippets.all.isEmpty ? "No snippets yet" : "Snippets") {
                 ForEach(snippets.all) { snippet in
                     Button(snippet.name) { use(snippet) }
                 }
+            }
+            Section {
                 Button("Save text as snippet…") { snippets.newName = ""; snippets.naming = true }
                     .disabled(typer.text.isEmpty || typer.hidden)
-                if !snippets.all.isEmpty {
-                    Menu("Delete snippet") {
-                        ForEach(snippets.all) { snippet in
-                            Button(snippet.name + "…") { snippets.deleting = snippet }
-                        }
+                Menu("Edit snippet") {
+                    ForEach(snippets.all) { snippet in
+                        Button(snippet.name + "…") { snippets.edit(snippet) }
                     }
                 }
+                .disabled(snippets.all.isEmpty)
             }
+            Section {
+                Button("Import snippets…") { if let result = snippets.importFile() { typer.phase = .finished(result) } }
+                Button("Export snippets…") { snippets.export() }.disabled(snippets.all.isEmpty)
+            }
+        } label: { Image(systemName: "bookmark").frame(width: 14, height: 14) }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Snippets: commands you saved")
+        .accessibilityLabel("Snippets")
+        .sheet(isPresented: $snippets.naming) { NameSnippetView(store: snippets, text: typer.text) }
+        .sheet(item: $snippets.editing) { EditSnippetView(snippet: $0, store: snippets) }
+        .sheet(item: $snippets.filling) { snippet in
+            FillBlanksView(snippet: snippet, store: snippets) { addText($0) }
+        }
+        .alert("Snippets", isPresented: Binding(get: { snippets.problem != nil }, set: { if !$0 { snippets.problem = nil } })) {
+            Button("OK") {}
+        } message: { Text(snippets.problem ?? "") }
+    }
+
+    /// Special keys, server keyboard and hiding, out of the way until they're needed.
+    var moreMenu: some View {
+        Menu {
             Section("Special keys") {
                 Menu("Insert key") {
                     ForEach(SpecialKeys.menu, id: \.self) { group in
@@ -1149,19 +1173,8 @@ struct ContentView: View {
         } label: { Image(systemName: "ellipsis").frame(width: 14, height: 14) }
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Snippets, special keys, copy text from the console")
+        .help("Special keys, server keyboard, copy text from the console")
         .accessibilityLabel("More")
-        .sheet(isPresented: $snippets.naming) { NameSnippetView(store: snippets, text: typer.text) }
-        .alert("Delete \u{201C}\(snippets.deleting?.name ?? "")\u{201D}?", isPresented: Binding(get: { snippets.deleting != nil }, set: { if !$0 { snippets.deleting = nil } }), presenting: snippets.deleting) { snippet in
-            Button("Delete", role: .destructive) { snippets.delete(snippet) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("This can't be undone.") }
-        .alert("Snippets", isPresented: Binding(get: { snippets.problem != nil }, set: { if !$0 { snippets.problem = nil } })) {
-            Button("OK") {}
-        } message: { Text(snippets.problem ?? "") }
-        .sheet(item: $snippets.filling) { snippet in
-            FillBlanksView(snippet: snippet, store: snippets) { addText($0) }
-        }
         .sheet(isPresented: $typer.showCopied) { CopiedTextView(typer: typer) }
     }
 
