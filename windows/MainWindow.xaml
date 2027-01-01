@@ -268,43 +268,39 @@
                 <TextBlock x:Name="Placeholder" Text="Paste your commands here" IsHitTestVisible="False"
                            FontFamily="Cascadia Mono, Consolas" FontSize="13" Margin="2,0,0,0"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                <Grid Grid.Row="1" Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="CountText" Text="0 lines · 0 characters" Style="{StaticResource Dim}"/>
-                    <TextBlock x:Name="WarningText" Grid.Column="1" Style="{StaticResource Dim}" Margin="10,0"
+                <!-- The buttons come first, so the text gives way to them in a narrow window -->
+                <DockPanel Grid.Row="1" Margin="0,12,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="ShowTextButton" AutomationProperties.Name="Show the text" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
+                                ToolTip="Show the text" Click="ShowText_Click" Visibility="Collapsed">
+                            <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xED1A;" VerticalAlignment="Center"/>
+                        </Button>
+                        <Button x:Name="SnippetsButton" AutomationProperties.Name="Snippets" Style="{StaticResource Pill}" Padding="12,5" Margin="0,0,6,0"
+                                ToolTip="Snippets: commands you saved" Click="Snippets_Click">
+                            <!-- A bookmark; the Windows icon font only has a list -->
+                            <Path Data="M0.5,0.5 H8.5 V12 L4.5,8.5 L0.5,12 Z" StrokeThickness="1.1" StrokeLineJoin="Round" VerticalAlignment="Center"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                        <Button x:Name="MoreButton" AutomationProperties.Name="More" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
+                                ToolTip="Special keys, server keyboard, copy text from the console" Click="More_Click">
+                            <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE712;" VerticalAlignment="Center"/>
+                        </Button>
+                        <Button x:Name="PasteButton" AutomationProperties.Name="Paste" Style="{StaticResource Pill}" Click="Paste_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE77F;" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock Text="Paste" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ClearButton" AutomationProperties.Name="Clear" Style="{StaticResource Pill}" Padding="10,5" Margin="6,0,0,0"
+                                ToolTip="Clear" Click="Clear_Click">
+                            <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE711;" VerticalAlignment="Center"/>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock x:Name="CountText" Text="0 lines · 0 characters" Style="{StaticResource Dim}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="WarningText" Style="{StaticResource Dim}" Margin="10,0"
                                TextTrimming="CharacterEllipsis"
                                ToolTip="Only English letters, digits and standard symbols can be typed."/>
-                    <Button x:Name="ShowTextButton" AutomationProperties.Name="Show the text" Grid.Column="2" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
-                            ToolTip="Show the text" Click="ShowText_Click" Visibility="Collapsed">
-                        <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xED1A;" VerticalAlignment="Center"/>
-                    </Button>
-                    <Button x:Name="SnippetsButton" AutomationProperties.Name="Snippets" Grid.Column="3" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
-                            ToolTip="Snippets: commands you saved" Click="Snippets_Click">
-                        <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE8A4;" VerticalAlignment="Center"/>
-                    </Button>
-                    <Button x:Name="MoreButton" AutomationProperties.Name="More" Grid.Column="4" Style="{StaticResource Pill}" Padding="10,5" Margin="0,0,6,0"
-                            ToolTip="Special keys, server keyboard, copy text from the console" Click="More_Click">
-                        <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="&#xE712;" VerticalAlignment="Center"/>
-                    </Button>
-                    <Button x:Name="PasteButton" AutomationProperties.Name="Paste" Grid.Column="5" Style="{StaticResource Pill}" Click="Paste_Click">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE77F;" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                            <TextBlock Text="Paste" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="ClearButton" AutomationProperties.Name="Clear" Grid.Column="6" Style="{StaticResource Pill}" Padding="10,5" Margin="6,0,0,0"
-                            ToolTip="Clear" Click="Clear_Click">
-                        <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE711;" VerticalAlignment="Center"/>
-                    </Button>
-                </Grid>
+                </DockPanel>
             </Grid>
         </Border>
 
