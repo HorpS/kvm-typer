@@ -1129,7 +1129,7 @@ struct ContentView: View {
             }
             Section {
                 Button("Import snippets…") { if let result = snippets.importFile() { typer.phase = .finished(result) } }
-                Button("Export snippets…") { snippets.export() }.disabled(snippets.all.isEmpty)
+                Button("Export snippets…") { if let result = snippets.export() { typer.phase = .finished(result) } }.disabled(snippets.all.isEmpty)
             }
         } label: { Image(systemName: "bookmark").frame(width: 14, height: 14) }
         .menuIndicator(.hidden)
@@ -1141,9 +1141,11 @@ struct ContentView: View {
         .sheet(item: $snippets.filling) { snippet in
             FillBlanksView(snippet: snippet, store: snippets) { addText($0) }
         }
-        .alert("Snippets", isPresented: Binding(get: { snippets.problem != nil }, set: { if !$0 { snippets.problem = nil } })) {
-            Button("OK") {}
-        } message: { Text(snippets.problem ?? "") }
+        .onChange(of: snippets.problem) { _, problem in
+            guard let problem else { return }
+            typer.phase = .stopped(problem)
+            snippets.problem = nil
+        }
     }
 
     /// Special keys, server keyboard and hiding, out of the way until they're needed.

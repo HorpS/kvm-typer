@@ -92,30 +92,37 @@ final class SnippetStore: ObservableObject {
 
     // ---- Sharing the list: the same file format on Mac and Windows ----
 
-    func export() {
+    /// Both return what to tell the user, or nil if cancelled or if there is a `problem`.
+    func export() -> String? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "KVM Typer snippets.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
         do { try Self.encoded(all).write(to: url, options: .atomic) }
-        catch { problem = "The snippets couldn't be exported: \(error.localizedDescription)" }
+        catch {
+            problem = "The snippets couldn't be exported: \(error.localizedDescription)"
+            return nil
+        }
+        return "Exported \(Self.counted(all.count))"
     }
 
-    /// Adds the snippets from a file to the list. Returns what to tell the user, or nil if cancelled.
+    /// Adds the snippets from a file to the list.
     func importFile() -> String? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.message = "Choose a file with exported snippets. They are added to yours."
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         guard let data = try? Data(contentsOf: url), let found = try? JSONDecoder().decode([Snippet].self, from: data) else {
-            problem = "This file has no KVM Typer snippets in it."
+            problem = "This file has no KVM Typer snippets in it"
             return nil
         }
         let list = Self.merging(found, into: all)
         let new = list.count - all.count
         if new > 0 { save(list) }
-        return problem != nil ? nil : new == 0 ? "No new snippets in this file" : "Added \(new) snippet\(new == 1 ? "" : "s")"
+        return problem != nil ? nil : new == 0 ? "No new snippets in this file" : "Added \(Self.counted(new))"
     }
+
+    private static func counted(_ n: Int) -> String { "\(n) snippet\(n == 1 ? "" : "s")" }
 
     private static func encoded(_ snippets: [Snippet]) throws -> Data {
         let encoder = JSONEncoder()

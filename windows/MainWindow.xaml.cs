@@ -416,12 +416,18 @@ public partial class MainWindow : Window
         });
     }
 
+    static string Counted(int n) => $"{n} snippet{(n == 1 ? "" : "s")}";
+
     const string SnippetFiles = "Snippets (*.json)|*.json";
 
     void ExportSnippets()
     {
         var dialog = new SaveFileDialog { FileName = "KVM Typer snippets.json", Filter = SnippetFiles };
-        if (dialog.ShowDialog(this) == true) Try(() => snippets.Export(dialog.FileName), "exported");
+        if (dialog.ShowDialog(this) == true) Try(() =>
+        {
+            snippets.Export(dialog.FileName);
+            ShowResult($"Exported {Counted(snippets.All.Count)}");
+        }, "exported");
     }
 
     void ImportSnippets()
@@ -431,8 +437,7 @@ public partial class MainWindow : Window
         Try(() =>
         {
             int? added = snippets.Import(dialog.FileName);
-            if (added == null) MessageBox.Show(this, "This file has no KVM Typer snippets in it.", "KVM Typer");
-            else ShowResult(added == 0 ? "No new snippets in this file" : $"Added {added} snippet{(added == 1 ? "" : "s")}");
+            ShowResult(added == null ? "This file has no KVM Typer snippets in it" : added == 0 ? "No new snippets in this file" : $"Added {Counted(added.Value)}");
         }, "imported");
     }
 
