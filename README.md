@@ -4,7 +4,7 @@ Copy-paste for KVM consoles that don't support it. Paste your commands into KVM 
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/screenshot-windows.png" alt="KVM Typer on Windows 11" width="300"></td>
+    <td align="center"><img src="docs/screenshot-windows.png" alt="KVM Typer on Windows" width="300"></td>
     <td align="center"><img src="docs/screenshot-macos.png" alt="KVM Typer on macOS" width="300"></td>
   </tr>
   <tr>
